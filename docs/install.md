@@ -1,5 +1,15 @@
 # 安装
 
+## 最简单：下载免安装版
+
+1. 打开 [Releases 页面](https://github.com/Gangtiedaguanzi/UnifiedMediaHub/releases/latest)，下载 `UnifiedMediaHub-<版本号>-win-x64.zip`（约 330 MB）。
+2. 解压到你自己的文件夹（例如“文档”或 D 盘），不要放进 `C:\Program Files`。
+3. 双击 **「双击启动.cmd」**。第一次打开如果 Windows 提示“已保护你的电脑”，点“更多信息 → 仍要运行”（程序没有数字签名）。
+
+登录信息和下载历史保存在这个文件夹的 `data` 子文件夹里，不要发给别人。升级时解压新版本，把旧文件夹的 `data` 复制过去，再用新文件夹的「双击启动.cmd」打开。卸载就是关闭程序后删除整个文件夹。
+
+下面是从源码构建的方法，只有想自己编译时才需要。
+
 ## 需要什么
 
 - Windows 10（1803 或更新）或 Windows 11，64 位。

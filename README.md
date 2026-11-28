@@ -1,25 +1,43 @@
 # 统一媒体管理器（UnifiedMediaHub）
 
-> **English summary.** UnifiedMediaHub is a Windows desktop app (WPF, .NET 10) with a Node.js worker. It lets you scan and download media from *your own* lists on X, Douyin, Xiaohongshu and Telegram (likes, saved items, folders, chats you can already see), using your own logins. Everything runs locally: accounts and history stay on your computer, and nothing is sent to the author or any third party. One script (`scripts/setup.ps1`) fetches pinned, hash-checked components, builds and installs the app; see [docs/install.md](docs/install.md). The UI is Chinese only. License: GPL-3.0-only, except `engines/tdl/` (AGPL-3.0, modified upstream tdl).
+**把你在 X、抖音、小红书、Telegram 上收藏、喜欢的图片和视频，一次下载到自己电脑里。**
+Windows 桌面程序，全部在本机运行，账号和记录不离开你的电脑。
 
-## 它做什么
+### [⬇ 下载 Windows 免安装版（约 330 MB）](https://github.com/Gangtiedaguanzi/UnifiedMediaHub/releases/latest)
 
-- 在一个窗口里管理 X、抖音、小红书、Telegram 四个平台上**你自己账号能看到**的内容：单条作品、作者作品、我的喜欢、我的收藏和收藏夹、Telegram 频道/群/话题。
-- 先扫描出清单，你勾选后再下载；保留历史、去重，缺失的文件可以补下。
-- 每次下载默认放进一个任务文件夹（`分类/平台/来源_名字_时间/`），文件平铺在里面，按名称排序就是按时间排序。
-- 登录只由你本人在程序打开的登录窗口里完成；验证码、限流、登录失效会停下来交给你处理，不会自动重试。
-- 抖音的列表通过一个 Edge 用户脚本（[bridge/](bridge/README.md)）从你自己的浏览器发送到程序。
+解压后双击 **「双击启动.cmd」** 就能用，不用装任何东西。第一次打开如果 Windows 提示“已保护你的电脑”，点“更多信息 → 仍要运行”（程序没有数字签名）。
 
-各平台哪些已经实测、哪些还没有，见 [能力与限制](docs/capabilities.md)。
+![下载页：粘贴链接或从账号读取列表，扫描后勾选下载（图中为离线示例数据）](docs/images/download-page.png)
 
-## 快速开始
+## 能做什么
+
+- **粘贴就能下**：作品链接，或者从 App 里复制出来的整段分享文案，直接识别。
+- **整个列表一起下**：我的喜欢、我的收藏、某个收藏夹、某个作者的全部作品、Telegram 频道/群/话题。
+- **先看清单再下载**：勾选想要的；下过的不会重复下，中断了点一下接着下。
+- **文件整整齐齐**：每次下载一个文件夹（如 `x\我的喜欢_账号名_2026-11-19_2005`），文件名以发布时间开头，按名称排序就是按时间排序。
+- **只碰你自己的账号**：登录只在程序打开的窗口里由你本人完成；遇到验证码、限流会停下来交给你，不会乱试。
+
+| 平台 | 单条 | 作者作品 | 我的喜欢 | 收藏 / 收藏夹 | 说明 |
+|---|---|---|---|---|---|
+| X | ✅ | ✅（未实测） | ✅ | ✅（书签） | 不支持书签文件夹 |
+| 小红书 | ✅ | ✅ | ✅ | ✅ | 单个收藏夹每次读前 50 条 |
+| 抖音 | ✅ | ✅ | ✅ | ✅ | 列表通过 Edge 里的一个小脚本发送（[说明](docs/getting-started.md#4-抖音-edge-桥接)） |
+| Telegram | ✅ 消息链接 | — | — | — | 频道、群、话题整段下载 |
+
+各平台哪些已经实测、哪些还没有，见 [能力与限制](docs/capabilities.md)。第一次使用看 [新手教程](docs/getting-started.md)。
+
+> **English summary.** UnifiedMediaHub is a Windows desktop app that downloads media from *your own* lists on X, Douyin, Xiaohongshu and Telegram (likes, saved items, folders, authors, chats you can already see), using your own logins. Everything runs locally; nothing is sent to the author or any third party. [Download the portable build](https://github.com/Gangtiedaguanzi/UnifiedMediaHub/releases/latest), unzip, and run `双击启动.cmd`. The UI is Chinese only. License: GPL-3.0-only, except `engines/tdl/` (AGPL-3.0, modified upstream tdl).
+
+## 从源码安装
+
+想自己编译的话：
 
 1. 取得源码：`git clone`，或在 GitHub 页面点 Code → Download ZIP。
 2. 在项目文件夹里运行：
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1
    ```
-3. 从安装目录的 `统一媒体管理器.lnk` 打开，按 [新手教程](docs/getting-started.md) 登录和下载。
+3. 从安装目录的 `统一媒体管理器.lnk` 打开。
 
 也可以让能执行命令的 AI 助手（Claude Code、ChatGPT 等）代为安装，提示词见 [安装 → 让 AI 助手代为安装](docs/install.md#让-ai-助手代为安装)。
 
