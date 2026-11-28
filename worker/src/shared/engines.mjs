@@ -28,8 +28,11 @@ export function engineFailure(stdout='',stderr='') {
 }
 // No process is launched at import. All children inherit the parent's owned Windows Job.
 // This helper never accepts a caller-supplied environment, shell or detached process option.
-export async function isolatedProcess({executable,args,root,signal,timeoutMs=120000,maxOutput=16*1024*1024,onLine,outputFile,maxFileBytes=16*1024*1024,spaceRoot}) {
+// progressOutput: the engine's console text is only progress (the result is a file or a folder). It is not
+// counted against maxOutput, and only its last 64 KiB is kept for error translation.
+export async function isolatedProcess({executable,args,root,signal,timeoutMs=120000,maxOutput=16*1024*1024,onLine,outputFile,maxFileBytes=16*1024*1024,spaceRoot,progressOutput=false}) {
   signal?.throwIfAborted();
+  if(progressOutput&&onLine)throw new Error('invalid_engine_options');
   await safeDirectory(root);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^TDL_/i.test(k)));
   for (const key of Object.keys(env)) if (['HOME','USERPROFILE','TEMP','TMP','APPDATA','LOCALAPPDATA','XDG_CONFIG_HOME','XDG_CACHE_HOME'].includes(key.toUpperCase())) delete env[key];
@@ -58,13 +61,14 @@ export async function isolatedProcess({executable,args,root,signal,timeoutMs=120
       queue=queue.then(async()=>{combined.throwIfAborted();activeCallbacks++;try{return await onLine(line.replace(/\r$/,''),write,combined);}finally{activeCallbacks--;}}).catch(fail);
     };
     child.stdout.on('data',chunk=>{
+      if(progressOutput){stdout=(stdout+decoder.write(chunk)).slice(-65536);return;}
       bytes+=chunk.length;
       if(bytes>maxOutput) return fail(new Error('engine_output_limit'));
       const s=decoder.write(chunk); stdout+=s;
       if(onLine){lineBuffer+=s; let i; while((i=lineBuffer.indexOf('\n'))>=0){consume(lineBuffer.slice(0,i));lineBuffer=lineBuffer.slice(i+1);} if(Buffer.byteLength(lineBuffer)>65536) fail(new Error('engine_line_limit'));}
     });
     child.stderr.on('data',chunk=>{
-      bytes+=chunk.length;
+      if(!progressOutput)bytes+=chunk.length;
       if(bytes>maxOutput) return fail(new Error('engine_output_limit'));
       // Retained only privately in memory for allowlisted error translation; never forwarded.
       stderr=(stderr+chunk.toString('utf8')).slice(-65536);
@@ -136,7 +140,9 @@ export async function engineAction(ctx,operation) {
   catch(e){
     if(ctx.signal?.aborted) throw e;
     const bounded=['engine_output_limit','engine_timeout'].includes(e.message);
-    const code=['qr_expired','delivery_unsupported','resend_unavailable'].includes(e.engineCode)?e.engineCode:diskFull(e)?'disk_full':e.message==='storage_budget'?'storage_budget':e.engineCode==='network_error'?'network_error':e instanceof ActionRequired?e.code:e.engineCode==='rate_limited'?'rate_limited':['unauthorized','auth_failed'].includes(e.engineCode)?'auth_required':bounded?'input_required':null;
+    // A size or time boundary is not something the user can type or click; say so (engine_limit), and log which one.
+    if(bounded)ctx.diagnostics?.add({failure:e.message});
+    const code=['qr_expired','delivery_unsupported','resend_unavailable'].includes(e.engineCode)?e.engineCode:diskFull(e)?'disk_full':e.message==='storage_budget'?'storage_budget':e.engineCode==='network_error'?'network_error':e instanceof ActionRequired?e.code:e.engineCode==='rate_limited'?'rate_limited':['unauthorized','auth_failed'].includes(e.engineCode)?'auth_required':bounded?'engine_limit':null;
     if(!code) throw e;
     await ctx.emit('needs_action',{code,message:e instanceof ActionRequired?e.message:bounded?(e.message==='engine_timeout'?'The operation reached its finite time boundary. Narrow the source or retry this selection manually.':'The engine output exceeded the application boundary. Narrow the source to a topic or specific work and scan again.'):code==='rate_limited'?'The platform limited this operation. Retry only after manual action.':'Sign in to the new dedicated session and rescan this source.',...(code==='rate_limited'&&e.retryAfterSeconds?{retryAfterSeconds:e.retryAfterSeconds}:{})});
     return {status:'needs_action',completeness:'partial',reasonCode:code};

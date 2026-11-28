@@ -90,7 +90,7 @@ test('failed task deletes cookie and next operation removes only known crash rem
  assert.deepEqual(await readdir(parent),['not-a-task']);
 });
 test('bounded engine stop returns actionable needs_action with distinct output and timeout reasons',async()=>{
- for(const code of ['engine_output_limit','engine_timeout']){const events=[];const result=await e.engineAction({signal:new AbortController().signal,emit:async(type,payload)=>events.push({type,...payload})},async()=>{throw new Error(code);});assert.equal(result.status,'needs_action');assert.equal(events[0].code,'input_required');assert.match(events[0].message,code==='engine_timeout'?/time/i:/output/i);}
+ for(const code of ['engine_output_limit','engine_timeout']){const events=[];const result=await e.engineAction({signal:new AbortController().signal,emit:async(type,payload)=>events.push({type,...payload})},async()=>{throw new Error(code);});assert.equal(result.status,'needs_action');assert.equal(events[0].code,'engine_limit');assert.match(events[0].message,code==='engine_timeout'?/time/i:/output/i);}
 });
 test('rate limits carry the server wait in seconds so the user can be told how long to wait',async()=>{
  const m=await import('../src/shared/engines.mjs');
@@ -100,4 +100,14 @@ test('rate limits carry the server wait in seconds so the user can be told how l
  const events=[];const ctx={signal:new AbortController().signal,emit:async(type,payload)=>events.push({type,...payload})};
  const result=await m.engineAction(ctx,async()=>{throw m.engineFailure('FLOOD_WAIT (300)','');});
  assert.equal(result.reasonCode,'rate_limited');assert.equal(events[0].retryAfterSeconds,300);
+});
+test('progress-only engine output is not capped and keeps a bounded tail; a real boundary is engine_limit and logged',async t=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'umh-engine-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const r=await e.isolatedProcess({executable:process.execPath,args:[fileURLToPath(fixture),'overflow'],root,maxOutput:1024,progressOutput:true});
+  assert.equal(r.stdout.length,65536);
+  await assert.rejects(e.isolatedProcess({executable:process.execPath,args:[fileURLToPath(fixture),'overflow'],root,progressOutput:true,onLine:async()=>{}}),/invalid_engine_options/);
+  const logged=[],events=[];
+  const result=await e.engineAction({signal:new AbortController().signal,diagnostics:{add:x=>logged.push(x)},emit:async(type,payload)=>events.push({type,...payload})},async()=>{throw new Error('engine_output_limit');});
+  assert.equal(result.reasonCode,'engine_limit');assert.equal(events[0].code,'engine_limit');assert.deepEqual(logged,[{failure:'engine_output_limit'}]);
 });

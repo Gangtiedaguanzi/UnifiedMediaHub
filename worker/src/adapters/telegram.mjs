@@ -33,6 +33,14 @@ function matchAccount(account,source){
 // Engine maximum: main list then archive, paged by the engine.
 const DIRECTORY_LIMIT=5000,DIRECTORY_OUTPUT=16*1024*1024;
 export const TELEGRAM_DOWNLOAD_CHUNK=20;
+// Large videos: also cap a chunk by known size, so one engine run stays short and a failure loses little.
+export const TELEGRAM_CHUNK_BYTES=1024*1024*1024;
+export function telegramChunks(items){
+  const size=i=>Number.isSafeInteger(i.media[0]?.expectedBytes)&&i.media[0].expectedBytes>0?i.media[0].expectedBytes:0;
+  const out=[];let chunk=[],bytes=0;
+  for(const item of items){if(chunk.length&&(chunk.length>=TELEGRAM_DOWNLOAD_CHUNK||bytes+size(item)>TELEGRAM_CHUNK_BYTES)){out.push(chunk);chunk=[];bytes=0;}chunk.push(item);bytes+=size(item);}
+  if(chunk.length)out.push(chunk);return out;
+}
 // Message export budget grows with the requested count (10000 messages: ~12 min, 160 MiB) instead of a fixed 2 min/16 MiB.
 const exportBudget=count=>({timeoutMs:Math.min(1800000,120000+count*60),maxFileBytes:Math.min(256*1024*1024,Math.max(16*1024*1024,count*16*1024))});
 // Download refresh: one export per chunk of at most REFRESH_BATCH selected IDs spanning at most REFRESH_SPAN IDs.
@@ -81,7 +89,7 @@ export function telegramAdapter({session=withEngineSession,decode=decodeThumbnai
     else args.push('-T','last','-i',String(Math.min(source.maxItems || 10000,10000)+1));
     args.push('--raw','--with-content','-o',file);
     const budget=exportBudget(range?range[1]-range[0]+1:selector.messageId?1:Math.min(source.maxItems || 10000,10000)+1);
-    await s.run(args,{timeoutMs:budget.timeoutMs,maxOutput:1024*1024,outputFile:file,maxFileBytes:budget.maxFileBytes});
+    await s.run(args,{timeoutMs:budget.timeoutMs,maxOutput:1024*1024,outputFile:file,maxFileBytes:budget.maxFileBytes,progressOutput:true});
     const text=await boundedFile(file,budget.maxFileBytes), raw=parseLossless(text);
     const peer=typedPeer(`${raw.peer_type}_${decimal(raw.id)}`);
     const check=(name,extra={})=>ctx.diagnostics?.add({telegramCheck:name,peerKind:selector.peerType??peer.peerType,...extra});
@@ -191,14 +199,14 @@ export function telegramAdapter({session=withEngineSession,decode=decodeThumbnai
         }
         const groups=telegramSelected(resolved,mediaTypes);
         // Large chats: download and publish in chunks, so a late failure or timeout keeps every finished chunk.
-        const batches=groups.flatMap(group=>{const chatItems=resolved.filter(i=>i.chatId===`${group.peerType}_${group.selector}`),out=[];for(let at=0;at<chatItems.length;at+=TELEGRAM_DOWNLOAD_CHUNK)out.push(chatItems.slice(at,at+TELEGRAM_DOWNLOAD_CHUNK));return out;});
+        const batches=groups.flatMap(group=>telegramChunks(resolved.filter(i=>i.chatId===`${group.peerType}_${group.selector}`)));
         for(const groupItems of batches){
           const [chunk]=telegramSelected(groupItems,mediaTypes);if(!chunk)continue;
           await preflight(ctx.paths??ctx.request.paths,groupItems.flatMap(i=>i.media),true);
           const name=`selected-${randomUUID()}.json`,file=await s.write(name,chunk.json);
           await withMediaStage(ctx,async stage=>{
             // Pacing of the proven standalone tool: 2 threads per file, 2 files at once, 200 ms between files.
-            await s.run(['download','--strict-peer','--restart','-f',file,'-d',stage,'--template','{{ .MessageID }}','-t','2','-l','2','--delay','200ms'],{timeoutMs:3600000,maxOutput:1024*1024,spaceRoot:ctx.paths.downloadRoot,floodWait:'wait'});
+            await s.run(['download','--strict-peer','--restart','-f',file,'-d',stage,'--template','{{ .MessageID }}','-t','2','-l','2','--delay','200ms'],{timeoutMs:3600000,maxOutput:1024*1024,spaceRoot:ctx.paths.downloadRoot,floodWait:'wait',progressOutput:true});
             const names=await readdir(stage),expected=new Set(groupItems.map(i=>i.messageId));
             if(names.some(n=>!expected.has(n)))throw new Error('unexpected_engine_output');
             for(const item of groupItems){

@@ -10,12 +10,13 @@ public static class UserText
     public static string Platform(string? value)=>value switch {"x"=>"X", "telegram"=>"Telegram", "douyin"=>"抖音", "xiaohongshu"=>"小红书",_=>"未知平台"};
     public static string Kind(string? value)=>value switch {"bridge"=>"Edge 桥接导入", "single"=>"单条作品", "profile"=>"作者作品", "saved"=>"全部收藏", "saved_folders"=>"收藏夹目录", "saved_folder"=>"收藏夹 / 专辑", "liked"=>"我的喜欢", "chat"=>"聊天 / 频道", "topic"=>"话题", "collection"=>"合集",_=>"来源"};
     public static string Status(string? value)=>value switch {"ready"=>"待开始", "scanning"=>"进行中", "downloading"=>"下载中", "paused"=>"已暂停", "needs_action"=>"需要处理", "completed"=>"已完成", "failed"=>"有失败", _=>"已中断"};
+    public static string DownloadProgress(int done,int total)=>$"正在下载：已完成 {Math.Min(done,total)} / {total} 条。大文件是一批一批存的，数字会隔一会儿跳一次；可随时暂停，已完成的会保留。";
     public static string RateLimited(int seconds,DateTimeOffset now)
     {
         var wait=seconds>=3600?$"{(seconds+3599)/3600} 小时":$"{Math.Max(1,(seconds+59)/60)} 分钟";
         return $"平台要求等待约 {wait} 后再试（大约 {now.AddSeconds(seconds):HH:mm} 以后）。任务已停止，已下载的文件保留，之后点“下载所选”即可接着下。";
     }
-    public static string DownloadRootUnavailable(string root)=>$"保存位置 {root} 现在不可用：所在磁盘没有连接，或者盘符变了。请接上磁盘；如果盘符变了，到“设置”页改保存位置后重新扫描。";
+    public static string DownloadRootUnavailable(string root)=>$"保存位置 {root} 现在不可用：所在磁盘没有连接，或者盘符变了。请接上磁盘，或者到“设置”页改保存位置并保存，再点下载。";
     public static string Error(string? code)=>code switch
     {
         "download_root_unavailable"=>"保存位置现在不可用：所在磁盘没有连接，或者盘符变了。",
@@ -28,6 +29,7 @@ public static class UserText
         "folder_members_unavailable"=>"当前版本尚未支持所选收藏夹内的作品扫描。",
         "challenge"=>"平台要求验证。请在本程序打开的浏览器内完成验证后继续。",
         "rate_limited"=>"平台限制了请求频率。任务已停止，请稍后手动重试。",
+        "engine_limit"=>"这一批超出了单次处理的时间或大小上限，已停止，已完成的文件会保留。下载请再点一次“下载所选”接着下；扫描请缩小范围后重试。",
         "input_required"=>"需要人工输入或选择页面标签。请按提示完成后确认。",
         "work_unavailable"=>"该作品已删除、不可见或链接已失效。请在浏览器确认链接后再手动重试；程序不会自动重试。",
         "embedded_unsupported"=>"该帖子的视频来自卡片、外链或引用帖，当前版本还不支持。请打开视频所在的原始帖子，复制它的链接后重试。",
@@ -54,5 +56,5 @@ public static class UserText
         "owned_temp_unconfirmed" or "owned_temp_limit"=>"有尚未确认归属的临时记录，已保留文件并停止操作。请检查程序私有目录 owned-temps 中的记录；不要直接删除媒体文件。",
         _=>"操作未能完成。请检查链接、登录、目录权限和磁盘空间后手动重试。"
     };
-    public static string? SafeCode(string? code)=>code is "bridge_snapshot" or "bridge_refresh_required" or "bridge_account_mismatch" or "qr_expired" or "auth_required" or "identity_unverified" or "folder_unverified" or "folder_members_unavailable" or "challenge" or "rate_limited" or "work_unavailable" or "embedded_unsupported" or "sensitive_content" or "work_unresolved" or "media_unsupported" or "download_root_unavailable" or "media_forbidden" or "input_required" or "source_tab_required" or "manual_wait_timeout" or "file_conflict" or "transfer_failed" or "owned_temp_unconfirmed" or "owned_temp_limit" or "disk_full" or "browser_closed" or "source_changed" or "item_limit" or "scan_boundary" or "history_unproven" or "network_error" or "delivery_unsupported" or "resend_unavailable" or "cancelled" or "operation_failed" ? code : null;
+    public static string? SafeCode(string? code)=>code is "bridge_snapshot" or "bridge_refresh_required" or "bridge_account_mismatch" or "qr_expired" or "auth_required" or "identity_unverified" or "folder_unverified" or "folder_members_unavailable" or "challenge" or "rate_limited" or "work_unavailable" or "embedded_unsupported" or "sensitive_content" or "work_unresolved" or "media_unsupported" or "download_root_unavailable" or "media_forbidden" or "input_required" or "engine_limit" or "source_tab_required" or "manual_wait_timeout" or "file_conflict" or "transfer_failed" or "owned_temp_unconfirmed" or "owned_temp_limit" or "disk_full" or "browser_closed" or "source_changed" or "item_limit" or "scan_boundary" or "history_unproven" or "network_error" or "delivery_unsupported" or "resend_unavailable" or "cancelled" or "operation_failed" ? code : null;
 }

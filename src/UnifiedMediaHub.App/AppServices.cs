@@ -44,7 +44,7 @@ public sealed class AppServices : IDisposable
             IWorkerRunner runner;
             if(Smoke) {Fixture=new FixtureWorker(smoke!);runner=Fixture;Settings.DownloadRoot=Path.Combine(smoke!,"fixture-downloads");}
             else runner=new ReleaseWorker(DataRoot);
-            Hub=new(Repository,runner,paths){FolderPerTask=Settings.FolderPerTask,AccountName=p=>Account(p)?.DisplayName is {Length:>0} name&&name!="已保存账号"?name:null};
+            Hub=new(Repository,runner,paths){FolderPerTask=Settings.FolderPerTask,CurrentDownloadRoot=()=>Settings.DownloadRoot,AccountName=p=>Account(p)?.DisplayName is {Length:>0} name&&name!="已保存账号"?name:null};
             // Close the port immediately even when the coordinator disables
             // itself (for example, metadata-space failure), then join retirement
             // through the normal Stop/Dispose path.

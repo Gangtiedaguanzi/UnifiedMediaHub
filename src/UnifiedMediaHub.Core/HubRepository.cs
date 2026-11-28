@@ -184,6 +184,11 @@ public sealed class HubRepository : IDisposable
     }
     public void ClearFolders(string jobId){lock(gate)Execute("DELETE FROM folder_entries WHERE job_id=$job",null,("$job",jobId));}
 
+    public void SetDownloadRoot(string id,string downloadRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(downloadRoot);
+        lock(gate)if(Execute("UPDATE jobs SET download_root=$root WHERE id=$id",null,("$root",Path.GetFullPath(downloadRoot)),("$id",id))!=1)throw new KeyNotFoundException();
+    }
     public void SetScanLimit(string id,int maxItems)
     {
         if(maxItems<0 || maxItems>10000)throw new ArgumentOutOfRangeException(nameof(maxItems));

@@ -48,6 +48,20 @@ public sealed class HubCoordinator : IAsyncDisposable
     // New downloads put every file of a task flat into one folder named by TaskFolders.Name.
     public bool FolderPerTask { get; set; }
     public Func<string,string?>? AccountName { get; set; }
+    // The save location now set in Settings. A list scanned earlier follows it, unless the task
+    // already saved files to its own location and that location is still reachable.
+    public Func<string>? CurrentDownloadRoot { get; set; }
+    public static string NextDownloadRoot(HubJob job,IEnumerable<DownloadReceipt> receipts,string? wanted)
+    {
+        if(string.IsNullOrWhiteSpace(wanted))return job.DownloadRoot;
+        string full;
+        try{full=Path.GetFullPath(wanted);}
+        catch(Exception e)when(e is ArgumentException or NotSupportedException or PathTooLongException){return job.DownloadRoot;}
+        if(string.Equals(Path.TrimEndingDirectorySeparator(full),Path.TrimEndingDirectorySeparator(job.DownloadRoot),StringComparison.OrdinalIgnoreCase))return job.DownloadRoot;
+        static bool Inside(string root,string file){try{return Within(root,file);}catch(Exception e)when(e is ArgumentException or NotSupportedException or PathTooLongException){return false;}}
+        var saved=receipts.Any(r=>r.Status is "completed" or "skipped"&&Inside(job.DownloadRoot,r.FilePath));
+        return saved&&DownloadRootAvailable(job.DownloadRoot)?job.DownloadRoot:full;
+    }
     public bool Enabled { get { lock(gate) return enabled; } }
     public int PendingCount { get { lock(gate) return pending.Count; } }
     public int ActiveCount { get { lock(gate) return active == null ? 0 : 1; } }
@@ -170,6 +184,8 @@ public sealed class HubCoordinator : IAsyncDisposable
     {
         var ct=op.Cancel.Token; ct.ThrowIfCancellationRequested(); StorageFailure.RequireMetadataSpace(paths.DataRoot); var job=repository.GetJob(op.JobId)!;
         if(op.Kind=="listFolders")repository.ClearFolders(job.Id);
+        if(op.Kind=="download"&&NextDownloadRoot(job,repository.ListReceipts(job.Id),CurrentDownloadRoot?.Invoke()) is var next&&next!=job.DownloadRoot)
+        {repository.SetDownloadRoot(job.Id,next);job.DownloadRoot=Path.GetFullPath(next);}
         // A removed drive or a changed drive letter otherwise fails deep in the worker as operation_failed.
         if(op.Kind=="download"&&!DownloadRootAvailable(job.DownloadRoot))
         {op.ReasonCode="download_root_unavailable";op.Detail=UserText.DownloadRootUnavailable(job.DownloadRoot);FinishState(op,"needs_action");return;}
@@ -177,6 +193,10 @@ public sealed class HubCoordinator : IAsyncDisposable
         {var id=job.Id;job.TaskFolder=repository.EnsureTaskFolder(id,TaskFolders.Name(job,()=>repository.ListItems(id).Where(i=>i.Selected),AccountName?.Invoke(job.Source.Platform),DateTimeOffset.Now));}
         repository.UpdateJob(job.Id,op.Kind=="download"?"downloading":"scanning",op.Kind=="download"?"正在下载已勾选内容。":"正在处理，请稍候。"); Notify(job.Id);
         var batches=op.Kind=="download" ? await BuildBatchesAsync(job,op,ct).ConfigureAwait(false) : new List<List<ContentItem>?> { null }; var failed=false;
+        // The bottom line used to keep saying "verifying finished files" for the whole download.
+        var toDownload=batches.Sum(b=>b?.Count??0);var done=new HashSet<string>(StringComparer.Ordinal);
+        void ShowProgress(){repository.UpdateJob(job.Id,"downloading",UserText.DownloadProgress(done.Count,toDownload));Notify(job.Id);}
+        if(op.Kind=="download"&&toDownload>0)ShowProgress();
         foreach(var batch in batches)
         {
             ct.ThrowIfCancellationRequested(); job=repository.GetJob(job.Id)!;
@@ -241,7 +261,9 @@ public sealed class HubCoordinator : IAsyncDisposable
                                 {receipt.DuplicateOfContentKey=candidate.ContentKey;receipt.DuplicateOfMediaIndex=candidate.MediaIndex;break;}
                         }
                         receipt.Message=receipt.Status=="failed"?UserText.Error(receipt.ErrorCode):null; receipt.ErrorCode=UserText.SafeCode(receipt.ErrorCode);
-                        repository.RecordReceipt(job.Id,receipt);received.Add((receipt.ContentKey,receipt.MediaIndex)); failed |= receipt.Status=="failed"; break;
+                        repository.RecordReceipt(job.Id,receipt);received.Add((receipt.ContentKey,receipt.MediaIndex)); failed |= receipt.Status=="failed";
+                        if(op.Kind=="download"&&receipt.Status is "completed" or "skipped"&&done.Add(receipt.ContentKey))ShowProgress();
+                        break;
                     case "complete":
                         if(evt.Status is not ("completed" or "paused" or "failed" or "needs_action") || evt.Completeness is not ("complete" or "partial" or "unknown")) throw new InvalidDataException("Invalid completion.");
                         if(UserText.SafeCode(evt.ReasonCode) is string terminalCode)op.ReasonCode=terminalCode;

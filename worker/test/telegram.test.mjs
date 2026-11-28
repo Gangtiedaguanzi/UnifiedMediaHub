@@ -155,3 +155,25 @@ test('Telegram large selection downloads in chunks of 20 and keeps finished chun
   const receipts=events.filter(e=>e.type==='receipt'&&e.receipt.status==='completed');assert.equal(receipts.length,40);
   assert.equal((await readdir(ctx.paths.downloadRoot,{recursive:true})).filter(n=>/\.jpg$/.test(n)).length,40);
 });
+// A 134-video channel stopped with "input_required": tdl's progress text passed the 1 MiB output cap after a
+// few minutes, nothing of the 20-video chunk was saved. Progress text is now not capped, and chunks are sized.
+test('Telegram video chunks are capped by known size as well as by count',()=>{
+  const v=(id,bytes)=>({messageId:String(id),media:[{index:1,kind:'video',expectedBytes:bytes==null?null:Math.round(bytes)}]});
+  const GiB=1024*1024*1024;
+  assert.deepEqual(tg.telegramChunks([v(1,0.4*GiB),v(2,0.4*GiB),v(3,0.4*GiB),v(4,2*GiB),v(5,1)]).map(c=>c.map(i=>i.messageId)),[['1','2'],['3'],['4'],['5']]);
+  assert.deepEqual(tg.telegramChunks(Array.from({length:45},(_,i)=>v(i+1,null))).map(c=>c.length),[20,20,5]);
+  assert.deepEqual(tg.telegramChunks([]),[]);
+});
+test('Telegram export and download treat engine console text as progress, not as a result to cap',async t=>{
+  const item={key:'telegram:channel_7:9',platform:'telegram',chatId:'channel_7',messageId:'9',contentId:'9',sourceUrl:'https://t.me/c/7/9',selected:true,mediaResolved:true,media:[{index:1,kind:'image',url:null,extension:'jpg',expectedBytes:null}]};
+  const {root,ctx}=await setup(t,{accountId:'9007199254740993'},[item]);
+  const jpg=await readFile(new URL('./fixtures/synthetic-telegram-photo.jpg',import.meta.url));const calls=[];
+  const a=tg.telegramAdapter({session:session(root,async(args,options={})=>{
+    calls.push({cmd:args[0],progress:options.progressOutput===true});
+    if(args[0]==='umh')return {stdout:identity};
+    if(args[0]==='chat'){await writeFile(args[args.indexOf('-o')+1],exported);return {stdout:''};}
+    await writeFile(path.join(args[args.indexOf('-d')+1],'9'),jpg);return {stdout:''};
+  })});
+  assert.equal((await a.download(ctx)).status,'completed');
+  assert.deepEqual(calls.map(c=>[c.cmd,c.progress]),[['umh',false],['chat',true],['download',true]]);
+});

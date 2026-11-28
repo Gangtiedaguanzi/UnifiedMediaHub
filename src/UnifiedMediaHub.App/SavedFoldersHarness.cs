@@ -53,7 +53,7 @@ internal static class SavedFoldersHarness
         services.Repository.UpdateJob(selected.Id,"completed","已跳过 1 条不支持的消息。");OpenHistory(services.Repository.GetJob(selected.Id)!);await Task.Delay(800);
         Check(window.StatusLine.Text.Contains("已跳过 1 条不支持的消息"),"Job message was not shown on the status line.");
         Click(window.SaveSettingsButton);await window.LastAction;await Task.Delay(1200);
-        Check(window.StatusLine.Text.Contains("已保存设置"),"Settings-saved notice was overwritten by the unchanged job message.");
+        Check(window.StatusLine.Text.Contains("已保存。下载会存到新位置"),"Settings-saved notice was overwritten by the unchanged job message.");
         // Deliberately seed a stale directory membership to exercise the handler guard,
         // even when a selected row exists and a disabled button event is raised.
         services.Repository.UpsertItems(directory.Id,[new(){Platform="xiaohongshu",ContentId="guard",Key="xiaohongshu:guard",Selected=true}]);

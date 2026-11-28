@@ -303,7 +303,7 @@ public partial class MainWindow : Window
             }
             SourceLabel.Text=UserText.Platform(job.Source.Platform)+" · "+UserText.Kind(job.Source.Kind)+(string.IsNullOrWhiteSpace(job.Source.Label)||job.Source.Label==UserText.Kind(job.Source.Kind)?"":" · "+job.Source.Label);
             ScanSummary.Text=ChatDirectoryState.IsDirectory(job.Source)?"聊天目录 · "+UserText.Status(job.Status):job.Source.Kind=="saved_folders"?$"共 {services.Repository.GetFolders(job.Id).Count} 个收藏夹 · "+UserText.Status(job.Status):$"共 {items.Count} 项 · "+UserText.Status(job.Status);
-            DestinationLabel.Text="保存到："+Destination(job);
+            DestinationLabel.Text="保存到："+Destination(job,HubCoordinator.NextDownloadRoot(job,receipts,services.Settings.DownloadRoot));
             var key=string.Join('\u001f',job.Id,job.Status,job.ReasonCode,job.Message,services.Hub.AwaitingInput,services.Hub.ActiveJobId==job.Id);
             if(key!=statusKey){statusKey=key;
             if(!string.IsNullOrEmpty(job.Message))StatusLine.Text=job.Source is {Platform:"x",Label:"手动登录"}&&job.ReasonCode=="auth_required"?UserText.LoginAction(job.Source,job.ReasonCode,services.Hub.ActiveJobId==job.Id&&services.Hub.AwaitingInput):UserText.JobMessage(job.Message);
@@ -370,14 +370,14 @@ public partial class MainWindow : Window
         else {if(row.Job.Source.Kind=="saved_folder"&&!CanScanFolderMembers(row.Job.Source.Platform))throw new InvalidOperationException("该平台收藏夹内容扫描尚未支持；不会改为扫描全部收藏。");services.Previews.Enable();services.Repository.SetScanLimit(row.Job.Id,row.Job.Source.Kind=="saved_folder"?row.Job.Source.MaxItems:services.Settings.MaxScanItems);await services.Hub.Submit(row.Job.Id,"scan");}Refresh();}});
     void StopHistory_Click(object sender,RoutedEventArgs e)=>Start(async()=>{if(HistoryGrid.SelectedItem is HistoryRow row)await Task.WhenAll(services.Hub.StopJobAsync(row.Job.Id),services.Previews.StopAsync(row.Job.Source.Platform));});
     void PickFolder_Click(object sender,RoutedEventArgs e){var picker=new OpenFolderDialog{Title="选择媒体下载目录",Multiselect=false};if(picker.ShowDialog(this)==true)OutputFolder.Text=picker.FolderName;}
-    void SaveSettings_Click(object sender,RoutedEventArgs e)=>Start(()=>{if(!int.TryParse(ScanLimit.Text,out var limit)||limit<0||limit>10000)throw new InvalidOperationException("扫描上限应为 0 至 10000 的整数。");services.SaveSettings(OutputFolder.Text,limit,FolderPerTaskBox.IsChecked==true);StatusLine.Text="已保存设置；新任务将使用此目录。";if(currentJobId==null)DestinationLabel.Text="保存到："+services.Settings.DownloadRoot;return Task.CompletedTask;});
+    void SaveSettings_Click(object sender,RoutedEventArgs e)=>Start(()=>{if(!int.TryParse(ScanLimit.Text,out var limit)||limit<0||limit>10000)throw new InvalidOperationException("扫描上限应为 0 至 10000 的整数。");services.SaveSettings(OutputFolder.Text,limit,FolderPerTaskBox.IsChecked==true);StatusLine.Text="已保存。下载会存到新位置；已经下过文件的任务仍放回原来的文件夹。";if(currentJobId==null)DestinationLabel.Text="保存到："+services.Settings.DownloadRoot;else Refresh();return Task.CompletedTask;});
     void ClearCache_Click(object sender,RoutedEventArgs e)=>Start(async()=>{await services.Previews.ClearAsync();foreach(var row in Rows)row.Image=null;StatusLine.Text="已清理本程序缩略图缓存。登录、历史和媒体保留。";});
     void MeasureBrowser_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {var path=Path.Combine(services.DataRoot,"private","browser");var bytes=await Task.Run(()=>MeasureTree(path));BrowserSize.Text=$"浏览器资料当前占用 {bytes/1024d/1024:F1} MiB（含登录与缓存，不受缩略图上限控制）。";});
     internal static long MeasureTree(string path)
     {if(!Directory.Exists(path))return 0;PrivateStorage.RejectLinks(path);long total=0;foreach(var entry in new DirectoryInfo(path).EnumerateFileSystemInfos()){if((entry.Attributes&FileAttributes.ReparsePoint)!=0)continue;total+=entry is FileInfo file?file.Length:MeasureTree(entry.FullName);}return total;}
     // One-folder-per-task downloads live in <root><category><platform><task folder>.
-    static string Destination(HubJob job)=>job.TaskFolder is {} folder?Path.Combine(job.DownloadRoot,job.Category,job.Source.Platform,folder):Path.Combine(job.DownloadRoot,job.Category);
+    static string Destination(HubJob job,string? root=null)=>job.TaskFolder is {} folder?Path.Combine(root??job.DownloadRoot,job.Category,job.Source.Platform,folder):Path.Combine(root??job.DownloadRoot,job.Category);
     void OpenFolder_Click(object sender,RoutedEventArgs e)=>Start(()=>
     {var job=currentJobId==null?null:services.Repository.GetJob(currentJobId);var path=job==null?services.Settings.DownloadRoot:Destination(job);if(!Directory.Exists(path))throw new InvalidOperationException("此下载目录尚未创建。完成下载后可以打开。");Process.Start(new ProcessStartInfo("explorer.exe"){ArgumentList={path},UseShellExecute=false});return Task.CompletedTask;});
     void Export_Click(object sender,RoutedEventArgs e)=>Start(()=>
