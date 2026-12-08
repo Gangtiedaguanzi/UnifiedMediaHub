@@ -1,19 +1,46 @@
-<Window x:Class="UnifiedMediaHub.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="统一媒体管理器" Width="1200" Height="800" MinWidth="1000" MinHeight="700" Background="{DynamicResource Canvas}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" Foreground="{DynamicResource Ink}" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<Window x:Class="UnifiedMediaHub.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime" Title="统一媒体管理器" Icon="Assets/app.ico" Width="1200" Height="800" MinWidth="1000" MinHeight="700" Background="#F4F4FA" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" Foreground="{DynamicResource Ink}" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True">
  <Window.Resources>
-  <SolidColorBrush x:Key="Canvas" Color="#F4F6F9"/>
+  <!-- Palette: neutral greys on a soft colour wash; the accent is the icon's aurora gradient (blue, violet, pink). -->
   <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
-  <SolidColorBrush x:Key="Ink" Color="#1E293B"/>
-  <SolidColorBrush x:Key="Muted" Color="#64748B"/>
-  <SolidColorBrush x:Key="Faint" Color="#94A3B8"/>
-  <SolidColorBrush x:Key="Line" Color="#E2E8F0"/>
-  <SolidColorBrush x:Key="LineStrong" Color="#CBD5E1"/>
-  <SolidColorBrush x:Key="Accent" Color="#0D7C72"/>
-  <SolidColorBrush x:Key="AccentSoft" Color="#E6F4F1"/>
-  <SolidColorBrush x:Key="Warn" Color="#B45309"/>
+  <SolidColorBrush x:Key="Glass" Color="#CCFFFFFF"/>
+  <SolidColorBrush x:Key="Ink" Color="#1D1D1F"/>
+  <SolidColorBrush x:Key="Muted" Color="#6E6E73"/>
+  <SolidColorBrush x:Key="Faint" Color="#A1A1A6"/>
+  <SolidColorBrush x:Key="Line" Color="#14000000"/>
+  <SolidColorBrush x:Key="LineStrong" Color="#2E000000"/>
+  <SolidColorBrush x:Key="Accent" Color="#6A4DF5"/>
+  <SolidColorBrush x:Key="AccentSoft" Color="#1A6A4DF5"/>
+  <SolidColorBrush x:Key="FocusRing" Color="#596A4DF5"/>
+  <SolidColorBrush x:Key="Good" Color="#1F8A3B"/>
+  <SolidColorBrush x:Key="Warn" Color="#C2410C"/>
+  <LinearGradientBrush x:Key="AccentGradient" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#2F7BFF" Offset="0"/><GradientStop Color="#8B5CF6" Offset="0.55"/><GradientStop Color="#F0509B" Offset="1"/></LinearGradientBrush>
+  <DropShadowEffect x:Key="SoftShadow" BlurRadius="10" ShadowDepth="1" Direction="270" Opacity="0.16" Color="#1D1D3A"/>
+  <DropShadowEffect x:Key="PopupShadow" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.18" Color="#1D1D3A"/>
 
-  <!-- Buttons: one rounded template; hover/press darken with an overlay so every colour variant works. -->
+  <!-- Line icons on a 24 px grid, drawn for this project. A control shows one by setting Tag to the geometry. -->
+  <Geometry x:Key="IcoDownload">M12,4 V15 M7.5,11 L12,15.5 L16.5,11 M5,20 H19</Geometry>
+  <Geometry x:Key="IcoUser">M12,12 A4,4 0 1 0 12,4 A4,4 0 1 0 12,12 Z M4.5,20 C4.5,16.6 7.9,14.8 12,14.8 C16.1,14.8 19.5,16.6 19.5,20</Geometry>
+  <Geometry x:Key="IcoClock">M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 Z M12,7.5 V12 L15,14</Geometry>
+  <Geometry x:Key="IcoSliders">M4,7 H12 M18,7 H20 M4,17 H6 M12,17 H20 M18,7 A3,3 0 1 0 12,7 A3,3 0 1 0 18,7 Z M12,17 A3,3 0 1 0 6,17 A3,3 0 1 0 12,17 Z</Geometry>
+  <Geometry x:Key="IcoClipboard">M9,5 H7 A2,2 0 0 0 5,7 V19 A2,2 0 0 0 7,21 H17 A2,2 0 0 0 19,19 V7 A2,2 0 0 0 17,5 H15 M9,3 H15 V7 H9 Z</Geometry>
+  <Geometry x:Key="IcoSearch">M11,4 A7,7 0 1 0 11,18 A7,7 0 1 0 11,4 Z M16.2,16.2 L20.5,20.5</Geometry>
+  <Geometry x:Key="IcoFolder">M3,7 A2,2 0 0 1 5,5 H9.5 L11.5,7.5 H19 A2,2 0 0 1 21,9.5 V17 A2,2 0 0 1 19,19 H5 A2,2 0 0 1 3,17 Z</Geometry>
+  <Geometry x:Key="IcoStar">M12,3.5 L14.6,9 L20.5,9.8 L16.2,14 L17.3,20 L12,17.1 L6.7,20 L7.8,14 L3.5,9.8 L9.4,9 Z</Geometry>
+  <Geometry x:Key="IcoChat">M4,6 A2,2 0 0 1 6,4 H18 A2,2 0 0 1 20,6 V14 A2,2 0 0 1 18,16 H10 L6,20 V16 A2,2 0 0 1 4,14 Z</Geometry>
+  <Geometry x:Key="IcoPause">M9,5 V19 M15,5 V19</Geometry>
+  <Geometry x:Key="IcoStop">M7,7 H17 V17 H7 Z</Geometry>
+  <Geometry x:Key="IcoRefresh">M20,12 A8,8 0 1 1 17.2,5.9 M20,4 V8.5 H15.5</Geometry>
+  <Geometry x:Key="IcoList">M8,7 H20 M8,12 H20 M8,17 H20 M4,7 H4.01 M4,12 H4.01 M4,17 H4.01</Geometry>
+  <Geometry x:Key="IcoCheck">M5,12.5 L10,17.5 L19,7</Geometry>
+  <Geometry x:Key="IcoInfo">M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 Z M12,11 V16.5 M12,7.6 V7.7</Geometry>
+  <Geometry x:Key="IcoQr">M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H17 V17 H14 Z M20,17 V20 H17</Geometry>
+  <Geometry x:Key="IcoLogin">M14,4 H18 A2,2 0 0 1 20,6 V18 A2,2 0 0 1 18,20 H14 M4,12 H14 M10.5,8 L14.5,12 L10.5,16</Geometry>
+  <Geometry x:Key="IcoExport">M12,15 V4 M7.5,8 L12,3.5 L16.5,8 M5,14 V18 A2,2 0 0 0 7,20 H17 A2,2 0 0 0 19,18 V14</Geometry>
+  <Geometry x:Key="IcoLink">M10,14 A4,4 0 0 0 15.7,14.3 L18.5,11.5 A4,4 0 0 0 12.8,5.8 L11.6,7 M14,10 A4,4 0 0 0 8.3,9.7 L5.5,12.5 A4,4 0 0 0 11.2,18.2 L12.4,17</Geometry>
+
+  <!-- Buttons: one rounded template. The press feedback is instant (a slight shrink); an optional icon comes from Tag. -->
   <Style TargetType="Button">
-   <Setter Property="Background" Value="{StaticResource Surface}"/>
+   <Setter Property="Background" Value="#E6FFFFFF"/>
    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
    <Setter Property="BorderThickness" Value="1"/>
@@ -23,132 +50,250 @@
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Grid x:Name="root">
-     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7"/>
-     <Border x:Name="o" Background="#0F172A" Opacity="0" CornerRadius="7"/>
-     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+    <Grid x:Name="root" RenderTransformOrigin="0.5,0.5">
+     <Border x:Name="ring" Margin="-3" CornerRadius="13" BorderThickness="3" BorderBrush="{StaticResource FocusRing}" Visibility="Collapsed"/>
+     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+     <Border x:Name="o" Background="#1D1D3A" Opacity="0" CornerRadius="10"/>
+     <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Viewbox x:Name="ico" Width="15" Height="15" Margin="0,0,7,0" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{TemplateBinding Foreground}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+      <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
+     </StackPanel>
     </Grid>
     <ControlTemplate.Triggers>
+     <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="o" Property="Opacity" Value="0.05"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="o" Property="Opacity" Value="0.11"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.45"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="o" Property="Opacity" Value="0.11"/><Setter TargetName="root" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.42"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Background" Value="{StaticResource Accent}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="18,0"/>
+   <Setter Property="Background" Value="{StaticResource AccentGradient}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="18,0"/>
   </Style>
   <Style x:Key="Soft" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="BorderBrush" Value="{StaticResource AccentSoft}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="18,0"/>
+   <Setter Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="16,0"/>
   </Style>
   <Style x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="Padding" Value="10,0"/>
+   <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="Padding" Value="10,0"/>
+  </Style>
+
+  <!-- Segmented control: a ListBox whose items are pills; the chosen value is the selected item's Tag. -->
+  <Style x:Key="Segment" TargetType="ListBoxItem">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="14,0"/><Setter Property="Height" Value="32"/>
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Grid Background="Transparent">
+     <Border x:Name="pill" CornerRadius="8" Background="Transparent"/>
+     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pill" Property="Background" Value="#80FFFFFF"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="pill" Property="Background" Value="White"/><Setter TargetName="pill" Property="Effect" Value="{StaticResource SoftShadow}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Segmented" TargetType="ListBox">
+   <Setter Property="Background" Value="#14767680"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="3"/>
+   <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="SelectionMode" Value="Single"/>
+   <Setter Property="ItemContainerStyle" Value="{StaticResource Segment}"/>
+   <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value></Setter>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox"><Border Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}"><ItemsPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="SegIconBox" TargetType="Viewbox"><Setter Property="Width" Value="15"/><Setter Property="Height" Value="15"/><Setter Property="Margin" Value="0,0,7,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style x:Key="SegIcon" TargetType="Path">
+   <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/><Setter Property="StrokeThickness" Value="2.1"/>
+   <Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/><Setter Property="StrokeLineJoin" Value="Round"/>
+  </Style>
+
+  <!-- Master switch: a capsule with a sliding toggle. The code sets Tag to "on" or "off"; Content keeps the full wording for screen readers. -->
+  <Style x:Key="Master" TargetType="Button">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="40"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Grid x:Name="root" RenderTransformOrigin="0.5,0.5">
+     <Border x:Name="ring" Margin="-3" CornerRadius="23" BorderThickness="3" BorderBrush="{StaticResource FocusRing}" Visibility="Collapsed"/>
+     <Border x:Name="b" CornerRadius="20" Background="#E6FFFFFF" BorderThickness="1.5" BorderBrush="{StaticResource AccentGradient}"/>
+     <StackPanel Orientation="Horizontal" Margin="16,0,7,0" VerticalAlignment="Center">
+      <ContentPresenter x:Name="offText" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+      <TextBlock x:Name="onText" Text="总开关：开" VerticalAlignment="Center" Visibility="Collapsed"/>
+      <Grid Width="46" Height="26" Margin="12,0,0,0">
+       <Border x:Name="track" CornerRadius="13"><Border.Background><SolidColorBrush Color="#D1D1D6"/></Border.Background></Border>
+       <Ellipse x:Name="knob" Width="22" Height="22" Fill="White" HorizontalAlignment="Left" Margin="2,0,0,0" Effect="{StaticResource SoftShadow}"><Ellipse.RenderTransform><TranslateTransform X="0"/></Ellipse.RenderTransform></Ellipse>
+      </Grid>
+     </StackPanel>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="Tag" Value="on">
+      <Setter TargetName="offText" Property="Visibility" Value="Collapsed"/><Setter TargetName="onText" Property="Visibility" Value="Visible"/>
+      <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Line}"/><Setter TargetName="b" Property="BorderThickness" Value="1"/>
+      <Trigger.EnterActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="20" Duration="0:0:0.22"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+       <ColorAnimation Storyboard.TargetName="track" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="#34C759" Duration="0:0:0.22"/>
+      </Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.22"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+       <ColorAnimation Storyboard.TargetName="track" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="#D1D1D6" Duration="0:0:0.22"/>
+      </Storyboard></BeginStoryboard></Trigger.ExitActions>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="White"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="root" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.97" ScaleY="0.97"/></Setter.Value></Setter></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
   </Style>
 
   <Style TargetType="TextBox">
-   <Setter Property="Background" Value="{StaticResource Surface}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="10,0"/><Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Background" Value="#F2FFFFFF"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="10,0"/><Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="SelectionBrush" Value="{StaticResource Accent}"/><Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-    <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7">
-     <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
-    </Border>
+    <Grid>
+     <Border x:Name="ring" Margin="-3" CornerRadius="13" BorderThickness="3" BorderBrush="{StaticResource FocusRing}" Visibility="Collapsed"/>
+     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10">
+      <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+     </Border>
+    </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource LineStrong}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Visibility" Value="Visible"/><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="PasswordBox">
-   <Setter Property="Background" Value="{StaticResource Surface}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="10,0"/><Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Background" Value="#F2FFFFFF"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="Padding" Value="10,0"/><Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="SelectionBrush" Value="{StaticResource Accent}"/><Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
-    <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7">
-     <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"/>
-    </Border>
-    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger></ControlTemplate.Triggers>
+    <Grid>
+     <Border x:Name="ring" Margin="-3" CornerRadius="13" BorderThickness="3" BorderBrush="{StaticResource FocusRing}" Visibility="Collapsed"/>
+     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10">
+      <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"/>
+     </Border>
+    </Grid>
+    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ring" Property="Visibility" Value="Visible"/><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
 
   <Style TargetType="ComboBoxItem">
    <Setter Property="Padding" Value="10,7"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-    <Border x:Name="b" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+    <Border x:Name="b" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#F1F5F9"/></Trigger>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#0F1D1D3A"/></Trigger>
      <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ComboBox">
-   <Setter Property="MinHeight" Value="34"/><Setter Property="MinWidth" Value="110"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="Padding" Value="11,0,30,0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="MinHeight" Value="34"/><Setter Property="MinWidth" Value="110"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="Padding" Value="12,0,30,0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
     <Grid x:Name="root">
      <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-       <Border x:Name="b" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7">
-        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M0,0 L4.5,4.5 L9,0" Stroke="#64748B" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+       <Border x:Name="b" Background="#E6FFFFFF" BorderBrush="#14000000" BorderThickness="1" CornerRadius="10">
+        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M0,0 L4.5,4.5 L9,0" Stroke="#6E6E73" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
        </Border>
        <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#CBD5E1"/></Trigger>
-        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#0D7C72"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="White"/><Setter TargetName="b" Property="BorderBrush" Value="#2E000000"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#6A4DF5"/></Trigger>
        </ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
      </ToggleButton>
      <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Left"/>
      <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-      <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Margin="0,4,0,0" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+      <Border Background="#FAFFFFFF" BorderBrush="#14000000" BorderThickness="1" CornerRadius="12" Margin="12,4,12,16" Padding="5" Effect="{StaticResource PopupShadow}" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
        <ScrollViewer CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
       </Border>
      </Popup>
     </Grid>
-    <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="root" Property="Opacity" Value="0.5"/></Trigger>
+    </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- Check mark: a round tick that fills with the accent gradient. -->
   <Style TargetType="CheckBox">
    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="VerticalContentAlignment" Value="Center"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
     <DockPanel Background="Transparent">
-     <Border x:Name="box" DockPanel.Dock="Left" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" BorderBrush="#94A3B8" Background="White" VerticalAlignment="Center">
-      <Path x:Name="mark" Data="M3,7.6 L6.2,10.8 L12,4.6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
-     </Border>
+     <Grid DockPanel.Dock="Left" Width="20" Height="20" VerticalAlignment="Center">
+      <Border x:Name="box" CornerRadius="10" BorderThickness="1.5" BorderBrush="#C7C7CC" Background="White"/>
+      <Path x:Name="mark" Data="M5.4,10.3 L8.7,13.5 L14.6,7.2" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+     </Grid>
      <ContentPresenter x:Name="content" Margin="9,0,0,0" VerticalAlignment="Center"/>
     </DockPanel>
     <ControlTemplate.Triggers>
      <Trigger Property="HasContent" Value="False"><Setter TargetName="content" Property="Margin" Value="0"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#0D7C72"/></Trigger>
-     <Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="#0D7C72"/><Setter TargetName="box" Property="BorderBrush" Value="#0D7C72"/><Setter TargetName="mark" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#6A4DF5"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="box" Property="Background" Value="{StaticResource AccentGradient}"/><Setter TargetName="box" Property="BorderThickness" Value="0"/><Setter TargetName="mark" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- On/off switch for settings. -->
+  <Style x:Key="Switch" TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <DockPanel Background="Transparent">
+     <Grid DockPanel.Dock="Left" Width="42" Height="24" VerticalAlignment="Center">
+      <Border x:Name="track" CornerRadius="12"><Border.Background><SolidColorBrush Color="#D1D1D6"/></Border.Background></Border>
+      <Ellipse x:Name="knob" Width="20" Height="20" Fill="White" HorizontalAlignment="Left" Margin="2,0,0,0" Effect="{StaticResource SoftShadow}"><Ellipse.RenderTransform><TranslateTransform X="0"/></Ellipse.RenderTransform></Ellipse>
+     </Grid>
+     <ContentPresenter Margin="11,0,0,0" VerticalAlignment="Center"/>
+    </DockPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Trigger.EnterActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="18" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+       <ColorAnimation Storyboard.TargetName="track" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="#34C759" Duration="0:0:0.2"/>
+      </Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="knob" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.2"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation>
+       <ColorAnimation Storyboard.TargetName="track" Storyboard.TargetProperty="(Border.Background).(SolidColorBrush.Color)" To="#D1D1D6" Duration="0:0:0.2"/>
+      </Storyboard></BeginStoryboard></Trigger.ExitActions>
+     </Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
 
-  <!-- Navigation: text tabs with an accent underline; the strip leaves room for the app title on its left. -->
+  <!-- Navigation: a segmented control. The selected page gets a white pill; each tab's icon comes from Tag. -->
   <Style TargetType="TabControl">
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
     <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"><TabPanel IsItemsHost="True" Margin="236,0,0,-1"/></Border>
+     <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <Border HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="13" Background="#14767680" Padding="3"><TabPanel IsItemsHost="True"/></Border>
      <!-- The part name lets UI Automation (screen readers, tests) reach the page content. -->
-     <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent" Margin="0,18,0,0"/>
+     <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"/>
     </Grid>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="TabItem">
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-    <Grid Background="Transparent" Cursor="Hand" Margin="0,0,30,0">
-     <ContentPresenter x:Name="c" ContentSource="Header" Margin="2,14,2,15" TextElement.Foreground="{StaticResource Muted}" TextElement.FontSize="14.5"/>
-     <Border x:Name="bar" Height="3" VerticalAlignment="Bottom" CornerRadius="1.5" Background="Transparent"/>
+    <Grid x:Name="root" Background="Transparent" Cursor="Hand" MinWidth="92" Height="34" RenderTransformOrigin="0.5,0.5">
+     <Border x:Name="pill" CornerRadius="10" Background="Transparent"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14,0">
+      <Viewbox Width="15" Height="15" Margin="0,0,7,0" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path x:Name="ico" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{StaticResource Muted}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+      <ContentPresenter x:Name="c" ContentSource="Header" VerticalAlignment="Center" TextElement.Foreground="{StaticResource Muted}" TextElement.FontSize="13.5"/>
+     </StackPanel>
     </Grid>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="c" Property="TextElement.Foreground" Value="{StaticResource Ink}"/></Trigger>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="c" Property="TextElement.Foreground" Value="{StaticResource Ink}"/><Setter TargetName="c" Property="TextElement.FontWeight" Value="SemiBold"/><Setter TargetName="bar" Property="Background" Value="{StaticResource Accent}"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="c" Property="TextElement.Foreground" Value="{StaticResource Ink}"/><Setter TargetName="ico" Property="Stroke" Value="{StaticResource Ink}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="pill" Property="Background" Value="#66FFFFFF"/></Trigger>
+     <Trigger Property="IsSelected" Value="True">
+      <Setter TargetName="pill" Property="Background" Value="White"/><Setter TargetName="pill" Property="Effect" Value="{StaticResource SoftShadow}"/>
+      <Setter TargetName="c" Property="TextElement.Foreground" Value="{StaticResource Ink}"/><Setter TargetName="c" Property="TextElement.FontWeight" Value="SemiBold"/><Setter TargetName="ico" Property="Stroke" Value="{StaticResource AccentGradient}"/>
+     </Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
 
-  <Style x:Key="ThinThumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border x:Name="t" CornerRadius="3" Background="#CBD5E1"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Background" Value="#94A3B8"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+  <!-- Scroll bars keep a thumb long enough to grab, however long the list is. -->
+  <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">72</sys:Double>
+  <sys:Double x:Key="{x:Static SystemParameters.HorizontalScrollBarButtonWidthKey}">72</sys:Double>
+  <Style x:Key="ThinThumb" TargetType="Thumb"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border x:Name="t" CornerRadius="3" Background="#33000000"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Background" Value="#66000000"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType="ScrollBar">
    <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/><Setter Property="Background" Value="Transparent"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb Style="{StaticResource ThinThumb}" Margin="2"/></Track.Thumb></Track></ControlTemplate></Setter.Value></Setter>
@@ -160,287 +305,431 @@
 
   <Style TargetType="DataGrid">
    <Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/><Setter Property="CanUserResizeRows" Value="False"/>
-   <Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="#EEF2F6"/>
+   <Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="#0F000000"/>
    <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="RowBackground" Value="Transparent"/>
    <Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/><Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
-   <Setter Property="ColumnHeaderHeight" Value="38"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="ColumnHeaderHeight" Value="36"/><Setter Property="RowHeaderWidth" Value="0"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   </Style>
   <Style TargetType="DataGridColumnHeader">
    <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="12"/><Setter Property="Padding" Value="10,0"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridColumnHeader"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border></ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="DataGridRow">
-   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F8FAFC"/></Trigger></Style.Triggers>
+   <Setter Property="Background" Value="Transparent"/>
+   <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#0A1D1D3A"/></Trigger></Style.Triggers>
   </Style>
   <Style TargetType="DataGridCell">
    <Setter Property="BorderThickness" Value="0"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell"><Border Background="{TemplateBinding Background}"><ContentPresenter VerticalAlignment="Center"/></Border></ControlTemplate></Setter.Value></Setter>
-   <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#EEF7F5"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger></Style.Triggers>
+   <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#146A4DF5"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Trigger></Style.Triggers>
   </Style>
   <Style x:Key="ReadableCell" TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Padding" Value="10,8"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
   <Style x:Key="MutedCell" TargetType="TextBlock" BasedOn="{StaticResource ReadableCell}"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Style>
+  <!-- Result colours follow the wording the list shows; any other wording keeps the normal text colour. -->
+  <Style x:Key="ItemResultCell" TargetType="TextBlock" BasedOn="{StaticResource ReadableCell}">
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Result}" Value="未下载"><Setter Property="Foreground" Value="{StaticResource Faint}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Result}" Value="已保存"><Setter Property="Foreground" Value="{StaticResource Good}"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="JobStatusCell" TargetType="TextBlock" BasedOn="{StaticResource ReadableCell}">
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Status}" Value="已完成"><Setter Property="Foreground" Value="{StaticResource Good}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="需要处理"><Setter Property="Foreground" Value="{StaticResource Warn}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="有失败"><Setter Property="Foreground" Value="{StaticResource Warn}"/></DataTrigger>
+    <DataTrigger Binding="{Binding Status}" Value="已暂停"><Setter Property="Foreground" Value="{StaticResource Muted}"/></DataTrigger>
+   </Style.Triggers>
+  </Style>
 
-  <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{StaticResource Surface}"/><Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="20"/></Style>
-  <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,14"/></Style>
+  <Style TargetType="ToolTip">
+   <Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="12"/><Setter Property="HasDropShadow" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="#E61D1D1F" CornerRadius="8" Padding="10,6"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ContextMenu">
+   <Setter Property="HasDropShadow" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu"><Border Background="#FAFFFFFF" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="5" Margin="12,6,12,16" Effect="{StaticResource PopupShadow}"><ItemsPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+    <Border x:Name="b" Background="Transparent" CornerRadius="7" Padding="12,7" MinWidth="150"><ContentPresenter ContentSource="Header" RecognizesAccessKey="False"/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource AccentSoft}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- Cards are frosted panes: mostly-white, with a bright edge, over the colour wash behind the window content. -->
+  <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{StaticResource Glass}"/><Setter Property="BorderBrush" Value="#F2FFFFFF"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="22"/></Style>
+  <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,14"/></Style>
   <Style x:Key="MutedText" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
   <Style x:Key="FieldLabel" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,10,0"/></Style>
+  <Style x:Key="RowLine" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="{StaticResource Line}"/><Setter Property="Margin" Value="0,12"/></Style>
+  <Style x:Key="StepBadge" TargetType="Border"><Setter Property="Width" Value="22"/><Setter Property="Height" Value="22"/><Setter Property="CornerRadius" Value="11"/><Setter Property="Background" Value="{StaticResource AccentSoft}"/><Setter Property="Margin" Value="0,0,10,0"/></Style>
  </Window.Resources>
 
- <Grid Margin="26,10,26,16">
-  <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <TabControl x:Name="Pages" Background="Transparent">
-   <TabItem Header="下载">
-    <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <Border Style="{StaticResource Card}" Padding="18,16">
-      <StackPanel>
-       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBox x:Name="SourceUrl" MinHeight="38" MaxLength="16384"/>
-        <TextBlock Text="粘贴作品、作者主页或 Telegram 消息链接" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
-         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SourceUrl}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-        </TextBlock>
-        <Button Grid.Column="1" Content="粘贴" Click="Paste_Click" Margin="8,0" MinHeight="38"/>
-        <Button x:Name="ScanButton" Grid.Column="2" Content="识别并扫描" Style="{StaticResource Primary}" Click="Scan_Click" Margin="0" MinHeight="38"/>
-       </Grid>
-       <Grid Margin="0,12,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock Text="从账号读取" Style="{StaticResource FieldLabel}"/>
-        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-         <ComboBox x:Name="SourcePlatform" SelectedIndex="1" SelectionChanged="SourcePlatform_Changed"><ComboBoxItem Content="X" Tag="x"/><ComboBoxItem Content="抖音" Tag="douyin"/><ComboBoxItem Content="小红书" Tag="xiaohongshu"/></ComboBox>
-         <ComboBox x:Name="OwnKind" SelectedIndex="0" MinWidth="130"><ComboBoxItem Content="全部收藏" Tag="saved"/><ComboBoxItem Content="我的喜欢" Tag="liked"/><ComboBoxItem x:Name="BridgeProfileOption" Content="作者作品（Edge）" Tag="profile"/></ComboBox>
-         <Button Content="扫描上述来源" Click="OwnSource_Click"/>
-         <Button x:Name="FoldersButton" Content="选择收藏夹" Click="Folders_Click"/>
-         <Button Content="Telegram 聊天" Click="Chats_Click"/>
-        </WrapPanel>
-        <StackPanel x:Name="BridgeHint" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-         <TextBlock Text="抖音列表从 Edge 发送" Style="{StaticResource FieldLabel}" Margin="0,0,2,0"/>
-         <Button Content="桥接设置" Click="BridgeSettings_Click" Style="{StaticResource Ghost}" Margin="0"/>
-        </StackPanel>
-       </Grid>
-       <Expander x:Name="LegacyDouyinPanel" Visibility="Collapsed"><Button Content="旧方式扫描" Click="LegacyDouyin_Click" HorizontalAlignment="Left"/></Expander>
-       <StackPanel x:Name="ChatChooser" Visibility="Collapsed" Margin="0,14,0,0">
-        <WrapPanel>
-         <TextBox x:Name="ChatSearch" Width="180" Margin="0,0,8,0" TextChanged="ChatSearch_Changed" ToolTip="按名称搜索聊天"/>
-         <ComboBox x:Name="Chats" Width="300" DisplayMemberPath="Title" SelectionChanged="Chat_Changed" VirtualizingPanel.IsVirtualizing="True"><ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel></ComboBox>
-         <ComboBox x:Name="Topics" Visibility="Collapsed" Width="180" DisplayMemberPath="Title"/>
-         <Button x:Name="ChatScanButton" Content="扫描所选聊天" Click="ChatScan_Click" IsEnabled="False" Style="{StaticResource Soft}"/>
-        </WrapPanel>
-        <TextBlock x:Name="ChatDirectorySummary" Style="{StaticResource MutedText}" FontSize="12" Margin="0,8,0,0"/>
-       </StackPanel>
-       <StackPanel x:Name="FolderChooser" Visibility="Collapsed" Margin="0,14,0,0">
-        <WrapPanel>
-         <ComboBox x:Name="Folders" Width="300" DisplayMemberPath="Display" SelectionChanged="Folder_Changed"/>
-         <TextBlock Text="最多" Style="{StaticResource FieldLabel}" Margin="4,0,8,0"/><TextBox x:Name="FolderScanLimit" Text="50" Width="60" Margin="0,0,6,0"/><TextBlock Text="条" Style="{StaticResource FieldLabel}" Margin="0,0,12,0"/>
-         <Button x:Name="FolderScanButton" Content="扫描所选收藏夹" Click="FolderScan_Click" IsEnabled="False" Style="{StaticResource Soft}"/>
-        </WrapPanel>
-        <TextBlock x:Name="FolderSummary" Style="{StaticResource MutedText}" FontSize="12" Margin="0,8,0,0"/>
-       </StackPanel>
-      </StackPanel>
-     </Border>
+ <Grid>
+  <!-- Colour wash: four soft blobs in the icon's colours. Static gradients, no blur effects. -->
+  <Grid IsHitTestVisible="False" ClipToBounds="True">
+   <Ellipse Width="1000" Height="760" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-380,-420,0,0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#6622C8FF" Offset="0"/><GradientStop Color="#0022C8FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+   <Ellipse Width="1000" Height="820" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-470,-340,0"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#598B5CF6" Offset="0"/><GradientStop Color="#008B5CF6" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+   <Ellipse Width="1100" Height="860" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-420,-470"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#52FF4D9D" Offset="0"/><GradientStop Color="#00FF4D9D" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+   <Ellipse Width="900" Height="760" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-400,0,0,-460"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#42FFA23D" Offset="0"/><GradientStop Color="#00FFA23D" Offset="1"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+   <!-- The top edge fades into the title bar colour set in WindowTheme.cs, so the two meet without a seam. -->
+   <Rectangle Height="56" VerticalAlignment="Top"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFEEF0FB" Offset="0"/><GradientStop Color="#00EEF0FB" Offset="1"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+  </Grid>
 
-     <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="0">
-      <Grid>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <Grid Margin="20,16,16,10">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel VerticalAlignment="Center">
-         <TextBlock x:Name="SourceLabel" Text="还没有选择来源" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
-         <TextBlock x:Name="ScanSummary" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-         <TextBlock x:Name="ScanCheckpointLine" Visibility="Collapsed"/>
-         <TextBlock x:Name="ScanDurableLine" Visibility="Collapsed"/>
-         <WrapPanel x:Name="BridgeReviewPanel" Visibility="Collapsed" Margin="0,8,0,0"><TextBlock Text="这批内容来自另一个抖音账号，确认后才能下载。" Foreground="{StaticResource Warn}" VerticalAlignment="Center" Margin="0,0,10,0"/><Button x:Name="BridgeConfirmButton" Content="确认并允许下载" Click="BridgeConfirm_Click" Style="{StaticResource Soft}"/></WrapPanel>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-         <Button x:Name="SelectAllButton" Content="全选" Click="SelectAll_Click" Style="{StaticResource Ghost}"/>
-         <Button x:Name="SelectNoneButton" Content="全不选" Click="SelectNone_Click" Style="{StaticResource Ghost}"/>
-         <Button x:Name="AuthorButton" Content="查看该作者作品" Click="Author_Click" IsEnabled="False" Style="{StaticResource Ghost}" Margin="0"/>
-        </StackPanel>
-       </Grid>
-       <Grid Grid.Row="1" Margin="8,0,8,0">
-        <DataGrid x:Name="PreviewGrid" SelectionMode="Single" ItemsSource="{Binding Rows}" MinRowHeight="86" LoadingRow="Preview_LoadingRow" UnloadingRow="Preview_UnloadingRow" SelectionChanged="Preview_SelectionChanged" IsReadOnly="False">
-         <DataGrid.ContextMenu><ContextMenu><MenuItem Header="查看文件结果" Click="ItemResults_Click"/><MenuItem Header="打开所在文件夹" Click="ItemFolder_Click"/><MenuItem Header="打开原始链接" Click="OriginalLink_Click" IsEnabled="{Binding PlacementTarget.SelectedItem.HasPublicLink, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/></ContextMenu></DataGrid.ContextMenu>
-         <DataGrid.Columns>
-          <DataGridTemplateColumn Header="" Width="50"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="预览" Width="124"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Margin="6,8" Height="68" CornerRadius="6" Background="#EEF2F6"><Grid><TextBlock Text="无预览" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Faint}" FontSize="11"/><Image Source="{Binding Image}" Stretch="Uniform" MaxWidth="108" MaxHeight="68"/></Grid></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="内容" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="10,0" VerticalAlignment="Center"><TextBlock Text="{Binding Item.Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/><TextBlock Text="{Binding Attribution}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-          <DataGridTextColumn Header="媒体" Binding="{Binding MediaCount}" Width="120" IsReadOnly="True" ElementStyle="{StaticResource MutedCell}"/>
-          <DataGridTextColumn Header="状态" Binding="{Binding Result}" Width="170" IsReadOnly="True" ElementStyle="{StaticResource ReadableCell}"/>
-         </DataGrid.Columns>
-        </DataGrid>
-        <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
-         <TextBlock Text="还没有内容" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
-         <TextBlock Text="粘贴链接，或从账号读取后点扫描" Foreground="{StaticResource Faint}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-        </StackPanel>
-       </Grid>
-       <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,12,16,12">
-        <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <StackPanel VerticalAlignment="Center">
-          <TextBlock x:Name="SelectionSummary" Text="已选择 0 项" FontWeight="SemiBold"/>
-          <TextBlock x:Name="DestinationLabel" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,12,0" TextTrimming="CharacterEllipsis"/>
-         </StackPanel>
-         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="暂停" Click="Pause_Click"/>
-          <Button Content="打开文件夹" Click="OpenFolder_Click"/>
-          <Button x:Name="DownloadButton" Content="下载所选" Style="{StaticResource Primary}" Click="Download_Click" Margin="0" MinHeight="38"/>
-         </StackPanel>
-        </Grid>
-       </Border>
-      </Grid>
-     </Border>
-    </Grid>
-   </TabItem>
-
-   <TabItem Header="账号">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-     <Border Style="{StaticResource Card}" VerticalAlignment="Top">
-      <StackPanel>
-       <TextBlock Text="登录账号" Style="{StaticResource CardTitle}"/>
-       <WrapPanel>
-        <ComboBox x:Name="LoginPlatform" SelectedIndex="0" SelectionChanged="LoginPlatform_Changed"><ComboBoxItem Content="X" Tag="x"/><ComboBoxItem Content="Telegram" Tag="telegram"/><ComboBoxItem Content="抖音" Tag="douyin"/><ComboBoxItem Content="小红书" Tag="xiaohongshu"/></ComboBox>
-        <Button x:Name="LoginButton" Content="打开专用登录" Style="{StaticResource Primary}" Click="Login_Click" IsEnabled="False"/>
-        <Button x:Name="LoginQrButton" Content="扫码登录" Click="LoginQr_Click" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource Soft}"/>
-        <Button x:Name="FinishLoginButton" Content="我已完成登录" Click="FinishLogin_Click" IsEnabled="False"/>
-        <Button x:Name="StopPlatformButton" Content="停止该平台" Click="StopPlatform_Click" Style="{StaticResource Ghost}"/>
-       </WrapPanel>
-       <TextBlock x:Name="LoginMethodHint" Text="可以用手机号登录，也可以直接扫码登录。" Style="{StaticResource MutedText}" Margin="0,12,0,0" Visibility="Collapsed"/>
-       <TextBlock x:Name="LoginAvailabilityHint" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
-       <TextBlock x:Name="AccountBadge" Text="尚无已确认账号" Margin="0,16,0,14" TextWrapping="Wrap" FontWeight="SemiBold"/>
-       <Border Background="#F6FAF9" BorderBrush="#DCEDEA" BorderThickness="1" Padding="18" CornerRadius="8">
-        <StackPanel>
-         <TextBlock x:Name="ActionMessage" Text="开启总开关后，选择平台开始登录。" TextWrapping="Wrap"/>
-         <Grid x:Name="LoginQrPanel" Visibility="Collapsed" Margin="0,14,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Background="White" Padding="10" CornerRadius="8" BorderBrush="{StaticResource Line}" BorderThickness="1"><Image x:Name="LoginQrImage" Width="230" Height="230" Stretch="Uniform"/></Border>
-          <StackPanel Grid.Column="1" Margin="22,6,0,0">
-           <TextBlock Text="用手机 Telegram 扫码" FontSize="16" FontWeight="SemiBold"/>
-           <TextBlock Text="设置 → 设备 → 连接桌面设备，扫描左侧二维码并在手机上确认。" Style="{StaticResource MutedText}" Margin="0,10,0,12"/>
-           <TextBlock x:Name="LoginQrCountdown" TextWrapping="Wrap" Foreground="{StaticResource Warn}"/>
-          </StackPanel>
-         </Grid>
-         <StackPanel x:Name="InputPanel" Visibility="Collapsed" Margin="0,14,0,0" MaxWidth="460" HorizontalAlignment="Left">
-          <TextBlock x:Name="InputLabel" Margin="0,0,0,8" FontWeight="SemiBold"/>
-          <TextBox x:Name="PhoneInput" MaxLength="4096"/>
-          <PasswordBox x:Name="SecretInput" MaxLength="4096"/>
-          <WrapPanel Margin="0,10,0,0">
-           <Button x:Name="SubmitInputButton" Content="提交" Click="SubmitInput_Click" Style="{StaticResource Primary}"/>
-           <Button x:Name="ResendCodeButton" Content="重新发送验证码" Click="ResendCode_Click" IsEnabled="False" Visibility="Collapsed"/>
-          </WrapPanel>
-         </StackPanel>
-         <Button x:Name="ContinueButton" Content="已处理，继续" Click="Continue_Click" HorizontalAlignment="Left" Margin="0,12,0,0" IsEnabled="False"/>
-        </StackPanel>
-       </Border>
-      </StackPanel>
-     </Border>
-    </ScrollViewer>
-   </TabItem>
-
-   <TabItem Header="历史">
-    <Border Style="{StaticResource Card}" Padding="0">
+  <Grid Margin="24,0,24,16">
+   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <TabControl x:Name="Pages" Background="Transparent">
+    <TabItem Header="下载" Tag="{StaticResource IcoDownload}">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <WrapPanel Margin="20,14,16,10">
-       <Button Content="打开清单" Click="OpenHistory_Click" Style="{StaticResource Soft}"/>
-       <Button x:Name="RescanButton" Content="重新扫描" Click="Rescan_Click"/>
-       <Button Content="停止任务" Click="StopHistory_Click"/>
-      </WrapPanel>
-      <DataGrid x:Name="HistoryGrid" Grid.Row="1" Margin="8,0,8,8" IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="History_DoubleClick" MinRowHeight="62">
-       <DataGrid.Columns>
-        <DataGridTextColumn Header="平台" Binding="{Binding Platform}" Width="80" ElementStyle="{StaticResource ReadableCell}"/>
-        <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="*" MinWidth="180" ElementStyle="{StaticResource ReadableCell}"/>
-        <DataGridTextColumn Header="时间" Binding="{Binding Created}" Width="110" ElementStyle="{StaticResource MutedCell}"/>
-        <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="100" ElementStyle="{StaticResource ReadableCell}"/>
-        <DataGridTextColumn Header="结果" Binding="{Binding Detail}" Width="1.6*" MinWidth="260" ElementStyle="{StaticResource MutedCell}"/>
-       </DataGrid.Columns>
-      </DataGrid>
+      <!-- How to add content: three separate ways. Only the chosen one shows, so nothing here reads as a filter for the others. -->
+      <Border Style="{StaticResource Card}" Padding="18,14,18,16">
+       <StackPanel>
+        <ListBox x:Name="SourceMode" Style="{StaticResource Segmented}" SelectedIndex="0" SelectionChanged="SourceMode_Changed" AutomationProperties.Name="添加内容的方式">
+         <ListBoxItem Tag="paste" AutomationProperties.Name="粘贴链接"><StackPanel Orientation="Horizontal"><Viewbox Style="{StaticResource SegIconBox}"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoLink}" Style="{StaticResource SegIcon}"/></Canvas></Viewbox><TextBlock Text="粘贴链接"/></StackPanel></ListBoxItem>
+         <ListBoxItem Tag="account" AutomationProperties.Name="收藏和喜欢"><StackPanel Orientation="Horizontal"><Viewbox Style="{StaticResource SegIconBox}"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoStar}" Style="{StaticResource SegIcon}"/></Canvas></Viewbox><TextBlock Text="收藏和喜欢"/></StackPanel></ListBoxItem>
+         <ListBoxItem Tag="telegram" AutomationProperties.Name="Telegram 聊天"><StackPanel Orientation="Horizontal"><Viewbox Style="{StaticResource SegIconBox}"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoChat}" Style="{StaticResource SegIcon}"/></Canvas></Viewbox><TextBlock Text="Telegram 聊天"/></StackPanel></ListBoxItem>
+        </ListBox>
+
+        <!-- 1. Paste a link: the box, and a line saying what the app recognised as you paste. -->
+        <StackPanel x:Name="PastePanel" Margin="0,14,0,0">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBox x:Name="SourceUrl" MinHeight="40" MaxLength="16384" Padding="38,0,10,0" FontSize="13.5" TextChanged="SourceUrl_Changed"/>
+          <Viewbox Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0" IsHitTestVisible="False"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoLink}" Stroke="{StaticResource Faint}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+          <TextBlock Text="粘贴作品、作者主页或 Telegram 链接" IsHitTestVisible="False" Margin="41,0,12,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}" FontSize="13.5">
+           <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SourceUrl}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+          </TextBlock>
+          <Button Grid.Column="1" Content="粘贴" Tag="{StaticResource IcoClipboard}" Click="Paste_Click" Margin="8,0" MinHeight="40"/>
+          <Button x:Name="ScanButton" Grid.Column="2" Content="识别并扫描" Tag="{StaticResource IcoSearch}" Style="{StaticResource Primary}" Click="Scan_Click" Margin="0" MinHeight="40"/>
+         </Grid>
+         <DockPanel Margin="3,10,0,0">
+          <Viewbox Width="14" Height="14" Margin="0,0,7,0" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path x:Name="SourceRecognitionIcon" Data="{StaticResource IcoInfo}" Stroke="{StaticResource Faint}" StrokeThickness="2.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+          <TextBlock x:Name="SourceRecognition" Foreground="{StaticResource Muted}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+         </DockPanel>
+        </StackPanel>
+
+        <!-- 2. Saved and liked lists of a signed-in account. -->
+        <StackPanel x:Name="AccountPanel" Visibility="Collapsed" Margin="0,14,0,0">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="平台" Style="{StaticResource FieldLabel}"/>
+          <ListBox x:Name="SourcePlatform" Grid.Column="1" Style="{StaticResource Segmented}" SelectedIndex="0" SelectionChanged="SourcePlatform_Changed" AutomationProperties.Name="平台">
+           <ListBoxItem Content="X" Tag="x" MinWidth="70"/><ListBoxItem Content="抖音" Tag="douyin" MinWidth="70"/><ListBoxItem Content="小红书" Tag="xiaohongshu" MinWidth="70"/>
+          </ListBox>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+           <TextBlock x:Name="SourceAccountLine" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+           <Button x:Name="SourceLoginButton" Content="去登录" Click="SourceLogin_Click" Style="{StaticResource Ghost}" Margin="2,0,0,0" MinHeight="30"/>
+          </StackPanel>
+         </Grid>
+         <Grid x:Name="OwnKindRow" Margin="0,10,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="内容" Style="{StaticResource FieldLabel}" VerticalAlignment="Top" Margin="0,11,10,0"/>
+          <WrapPanel Grid.Column="1" ItemHeight="40">
+           <ListBox x:Name="OwnKind" Style="{StaticResource Segmented}" SelectedIndex="0" Margin="0,0,10,0" AutomationProperties.Name="内容">
+            <ListBoxItem Content="全部收藏" Tag="saved"/><ListBoxItem Content="我的喜欢" Tag="liked"/><ListBoxItem x:Name="BridgeProfileOption" Content="作者作品（Edge）" Tag="profile" Visibility="Collapsed"/>
+           </ListBox>
+           <Button Content="开始扫描" Tag="{StaticResource IcoSearch}" Click="OwnSource_Click" Style="{StaticResource Primary}"/>
+           <StackPanel x:Name="XhsFolderEntry" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+            <TextBlock Text="只要某个专辑？" Style="{StaticResource FieldLabel}" Margin="0,0,2,0"/>
+            <Button x:Name="FoldersButton" Content="读取专辑列表" Click="Folders_Click" Style="{StaticResource Ghost}" Margin="0" MinHeight="30"/>
+           </StackPanel>
+          </WrapPanel>
+         </Grid>
+         <StackPanel x:Name="FolderChooser" Visibility="Collapsed" Margin="46,10,0,0">
+          <WrapPanel ItemHeight="40">
+           <ComboBox x:Name="Folders" Width="300" DisplayMemberPath="Display" SelectionChanged="Folder_Changed"/>
+           <TextBlock Text="最多" Style="{StaticResource FieldLabel}" Margin="4,0,8,0"/><TextBox x:Name="FolderScanLimit" Text="50" Width="60" Margin="0,0,6,0"/><TextBlock Text="条" Style="{StaticResource FieldLabel}" Margin="0,0,12,0"/>
+           <Button x:Name="FolderScanButton" Content="扫描这个专辑" Click="FolderScan_Click" IsEnabled="False" Style="{StaticResource Soft}"/>
+          </WrapPanel>
+          <TextBlock x:Name="FolderSummary" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0"/>
+         </StackPanel>
+        </StackPanel>
+
+        <!-- 3. Telegram: read the chat list once, then pick a chat. -->
+        <StackPanel x:Name="TelegramPanel" Visibility="Collapsed" Margin="0,14,0,0">
+         <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+           <TextBlock x:Name="TelegramAccountLine" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+           <Button x:Name="TelegramLoginButton" Content="去登录" Click="SourceLogin_Click" Style="{StaticResource Ghost}" Margin="2,0,0,0" MinHeight="30"/>
+          </StackPanel>
+          <WrapPanel ItemHeight="40">
+           <Button x:Name="ChatsButton" Content="读取聊天列表" Tag="{StaticResource IcoList}" Click="Chats_Click" Style="{StaticResource Primary}"/>
+           <TextBlock x:Name="TelegramIntro" Text="会读出这个账号的频道、群和私聊，包括已归档的。聊天多的话要一两分钟。" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+          </WrapPanel>
+         </DockPanel>
+         <StackPanel x:Name="ChatChooser" Visibility="Collapsed" Margin="0,12,0,0">
+          <WrapPanel ItemHeight="40">
+           <Grid Width="180" Margin="0,0,8,0">
+            <TextBox x:Name="ChatSearch" TextChanged="ChatSearch_Changed" ToolTip="按名称搜索聊天"/>
+            <TextBlock Text="搜索聊天" IsHitTestVisible="False" Margin="12,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
+             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=ChatSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+           </Grid>
+           <ComboBox x:Name="Chats" Width="300" DisplayMemberPath="Title" SelectionChanged="Chat_Changed" VirtualizingPanel.IsVirtualizing="True"><ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel></ComboBox>
+           <ComboBox x:Name="Topics" Visibility="Collapsed" Width="180" DisplayMemberPath="Title"/>
+           <Button x:Name="ChatScanButton" Content="扫描这个聊天" Click="ChatScan_Click" IsEnabled="False" Style="{StaticResource Soft}"/>
+          </WrapPanel>
+          <TextBlock x:Name="ChatDirectorySummary" Style="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0"/>
+         </StackPanel>
+         <TextBlock Text="只要某个话题或某条消息？切到“粘贴链接”，贴它的链接就行。" Foreground="{StaticResource Faint}" FontSize="12" TextWrapping="Wrap" Margin="2,10,0,0"/>
+        </StackPanel>
+
+        <!-- Douyin lists come from the user's own Edge. Shown for Douyin in “收藏和喜欢”, and when a pasted Douyin list link cannot be scanned here. -->
+        <Border x:Name="BridgeHint" Visibility="Collapsed" Margin="0,12,0,0" Padding="12,6,6,6" CornerRadius="10" Background="#0F6A4DF5">
+         <DockPanel>
+          <Button DockPanel.Dock="Right" Content="桥接设置" Click="BridgeSettings_Click" Style="{StaticResource Ghost}" Margin="8,0,0,0" MinHeight="30"/>
+          <Viewbox Width="15" Height="15" Margin="0,0,9,0" VerticalAlignment="Center"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoInfo}" Stroke="{StaticResource Accent}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+          <TextBlock Text="抖音的收藏、喜欢、收藏夹和作者作品，要在你自己的 Edge 里用桥接脚本发过来，这里不能直接扫描。" TextWrapping="Wrap" VerticalAlignment="Center"/>
+         </DockPanel>
+        </Border>
+        <Expander x:Name="LegacyDouyinPanel" Visibility="Collapsed"><Button Content="旧方式扫描" Click="LegacyDouyin_Click" HorizontalAlignment="Left"/></Expander>
+       </StackPanel>
+      </Border>
+
+      <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="0">
+       <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Margin="22,16,14,8">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="SourceLabel" Text="还没有选择来源" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="ScanSummary" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="ScanCheckpointLine" Visibility="Collapsed"/>
+          <TextBlock x:Name="ScanDurableLine" Visibility="Collapsed"/>
+          <WrapPanel x:Name="BridgeReviewPanel" Visibility="Collapsed" Margin="0,8,0,0"><TextBlock Text="这批内容来自另一个抖音账号，确认后才能下载。" Foreground="{StaticResource Warn}" VerticalAlignment="Center" Margin="0,0,10,0"/><Button x:Name="BridgeConfirmButton" Content="确认并允许下载" Click="BridgeConfirm_Click" Style="{StaticResource Soft}"/></WrapPanel>
+         </StackPanel>
+         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="SelectAllButton" Content="全选" Click="SelectAll_Click" Style="{StaticResource Ghost}" Margin="0"/>
+          <Button x:Name="SelectNoneButton" Content="全不选" Click="SelectNone_Click" Style="{StaticResource Ghost}" Margin="0"/>
+          <Button x:Name="AuthorButton" Content="查看该作者作品" Click="Author_Click" IsEnabled="False" Style="{StaticResource Ghost}" Margin="0"/>
+         </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1" Margin="10,0,8,0" SizeChanged="PreviewArea_SizeChanged">
+         <DataGrid x:Name="PreviewGrid" SelectionMode="Single" ItemsSource="{Binding Rows}" MinRowHeight="86" LoadingRow="Preview_LoadingRow" UnloadingRow="Preview_UnloadingRow" SelectionChanged="Preview_SelectionChanged" IsReadOnly="False">
+          <DataGrid.ContextMenu><ContextMenu><MenuItem Header="查看文件结果" Click="ItemResults_Click"/><MenuItem Header="打开所在文件夹" Click="ItemFolder_Click"/><MenuItem Header="打开原始链接" Click="OriginalLink_Click" IsEnabled="{Binding PlacementTarget.SelectedItem.HasPublicLink, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/></ContextMenu></DataGrid.ContextMenu>
+          <DataGrid.Columns>
+           <DataGridTemplateColumn Header="" Width="50"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+           <DataGridTemplateColumn Header="预览" Width="124"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+            <Grid Width="108" Height="68" Margin="6,9" HorizontalAlignment="Left" Background="#0F1D1D3A">
+             <Grid.Clip><RectangleGeometry Rect="0,0,108,68" RadiusX="10" RadiusY="10"/></Grid.Clip>
+             <TextBlock Text="无预览" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Faint}" FontSize="11"/>
+             <Image Source="{Binding Image}" Stretch="Uniform" MaxWidth="108" MaxHeight="68"/>
+            </Grid>
+           </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+           <DataGridTemplateColumn Header="内容" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="10,0" VerticalAlignment="Center"><TextBlock Text="{Binding Item.Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="13.5"/><TextBlock Text="{Binding Attribution}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+           <DataGridTextColumn Header="媒体" Binding="{Binding MediaCount}" Width="120" IsReadOnly="True" ElementStyle="{StaticResource MutedCell}"/>
+           <DataGridTextColumn Header="状态" Binding="{Binding Result}" Width="170" IsReadOnly="True" ElementStyle="{StaticResource ItemResultCell}"/>
+          </DataGrid.Columns>
+         </DataGrid>
+         <!-- When a chooser above leaves little room, the steps and then the icon are left out (PreviewArea_SizeChanged); the box shrinks only as a last resort. -->
+         <Viewbox StretchDirection="DownOnly" Margin="0,44,0,8" IsHitTestVisible="False">
+         <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+          <Border x:Name="EmptyIcon" Width="64" Height="64" CornerRadius="32" Background="{StaticResource AccentSoft}" HorizontalAlignment="Center"><Viewbox Width="30" Height="30"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoDownload}" Stroke="{StaticResource Accent}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox></Border>
+          <TextBlock Text="还没有内容" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,14"/>
+          <StackPanel x:Name="EmptySteps" HorizontalAlignment="Center">
+           <StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Border Style="{StaticResource StepBadge}"><TextBlock Text="1" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="打开右上角的总开关" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/></StackPanel>
+           <StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Border Style="{StaticResource StepBadge}"><TextBlock Text="2" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="粘贴一个链接，或读取收藏、喜欢、Telegram 聊天" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/></StackPanel>
+           <StackPanel Orientation="Horizontal"><Border Style="{StaticResource StepBadge}"><TextBlock Text="3" Foreground="{StaticResource Accent}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="扫描后勾选，点“下载所选”" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/></StackPanel>
+          </StackPanel>
+         </StackPanel>
+         </Viewbox>
+        </Grid>
+        <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="22,12,14,12">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center">
+           <TextBlock x:Name="SelectionSummary" Text="已选择 0 项" FontWeight="SemiBold"/>
+           <TextBlock x:Name="DestinationLabel" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,3,12,0" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+           <Button Content="暂停" Tag="{StaticResource IcoPause}" Click="Pause_Click"/>
+           <Button Content="打开文件夹" Tag="{StaticResource IcoFolder}" Click="OpenFolder_Click"/>
+           <Button x:Name="DownloadButton" Content="下载所选" Tag="{StaticResource IcoDownload}" Style="{StaticResource Primary}" Click="Download_Click" Margin="0" MinHeight="40"/>
+          </StackPanel>
+         </Grid>
+        </Border>
+       </Grid>
+      </Border>
      </Grid>
-    </Border>
-   </TabItem>
+    </TabItem>
 
-   <TabItem Header="设置">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-     <StackPanel Margin="0,0,12,0">
-      <Border Style="{StaticResource Card}">
+    <TabItem Header="账号" Tag="{StaticResource IcoUser}">
+     <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <Border Style="{StaticResource Card}" VerticalAlignment="Top">
        <StackPanel>
-        <TextBlock Text="下载设置" Style="{StaticResource CardTitle}"/>
-        <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <TextBlock Text="下载位置" Style="{StaticResource FieldLabel}"/>
-         <TextBox x:Name="OutputFolder" Grid.Column="1"/>
-         <Button Grid.Column="2" Content="选择…" Click="PickFolder_Click" Margin="8,0,0,0"/>
-        </Grid>
-        <Grid Margin="0,12,0,0">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="分类" Style="{StaticResource FieldLabel}"/>
-         <TextBox x:Name="CategoryInput" Grid.Column="1" Width="240" HorizontalAlignment="Left" ToolTip="可留空；填写后新任务会放进这个子文件夹"/>
-        </Grid>
-        <Grid Margin="0,12,0,0">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="扫描上限" Style="{StaticResource FieldLabel}"/>
-         <StackPanel Grid.Column="1" Orientation="Horizontal"><TextBox x:Name="ScanLimit" Width="100" Text="0"/><TextBlock Text="0 = 不限" Style="{StaticResource FieldLabel}" Margin="10,0,0,0"/></StackPanel>
-        </Grid>
-        <CheckBox x:Name="FolderPerTaskBox" IsChecked="True" Margin="90,16,0,0" Content="每次下载单独一个文件夹，文件平铺在里面"/>
-        <Button x:Name="SaveSettingsButton" Content="保存设置" Click="SaveSettings_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="90,18,0,0"/>
-       </StackPanel>
-      </Border>
-
-      <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-       <StackPanel x:Name="EdgeBridgeSettings">
-        <TextBlock Text="抖音 Edge 桥接" Style="{StaticResource CardTitle}"/>
-        <WrapPanel>
-         <CheckBox x:Name="BridgeEnabledBox" Content="启用" Checked="BridgeEnabled_Changed" Unchecked="BridgeEnabled_Changed" VerticalAlignment="Center" Margin="0,0,24,0"/>
-         <TextBlock Text="端口" Style="{StaticResource FieldLabel}"/><TextBox x:Name="BridgePort" Text="47631" Width="90" MaxLength="5" Margin="0,0,8,0"/><Button Content="应用" Click="BridgeApply_Click"/>
+        <TextBlock Text="登录账号" Style="{StaticResource CardTitle}"/>
+        <WrapPanel ItemHeight="40">
+         <ComboBox x:Name="LoginPlatform" SelectedIndex="0" SelectionChanged="LoginPlatform_Changed"><ComboBoxItem Content="X" Tag="x"/><ComboBoxItem Content="Telegram" Tag="telegram"/><ComboBoxItem Content="抖音" Tag="douyin"/><ComboBoxItem Content="小红书" Tag="xiaohongshu"/></ComboBox>
+         <Button x:Name="LoginButton" Content="打开专用登录" Tag="{StaticResource IcoLogin}" Style="{StaticResource Primary}" Click="Login_Click" IsEnabled="False"/>
+         <Button x:Name="LoginQrButton" Content="扫码登录" Tag="{StaticResource IcoQr}" Click="LoginQr_Click" Visibility="Collapsed" IsEnabled="False" Style="{StaticResource Soft}"/>
+         <Button x:Name="FinishLoginButton" Content="我已完成登录" Tag="{StaticResource IcoCheck}" Click="FinishLogin_Click" IsEnabled="False"/>
+         <Button x:Name="StopPlatformButton" Content="停止该平台" Click="StopPlatform_Click" Style="{StaticResource Ghost}"/>
         </WrapPanel>
-        <TextBlock x:Name="BridgeStatus" Text="桥接已关闭。" Style="{StaticResource MutedText}" Margin="0,10,0,12"/>
-        <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <TextBlock Text="配对令牌" Style="{StaticResource FieldLabel}"/>
-         <TextBox x:Name="BridgeToken" Grid.Column="1" IsReadOnly="True" Margin="0,0,8,0"/>
-         <Button x:Name="BridgeShowButton" Grid.Column="2" Content="显示" Click="BridgeShow_Click"/>
-         <Button Grid.Column="3" Content="复制" Click="BridgeCopy_Click"/>
-         <Button Grid.Column="4" Content="重新生成" Click="BridgeRegenerate_Click" Margin="0"/>
-        </Grid>
-        <WrapPanel Margin="0,12,0,0"><Button Content="安装说明" Click="BridgeInstructions_Click" Style="{StaticResource Soft}"/><Button x:Name="BridgeNextStep" Content="下一步" Click="BridgeNext_Click" Visibility="Collapsed"/></WrapPanel>
-        <TextBlock x:Name="BridgeInstallStep" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+        <TextBlock x:Name="LoginMethodHint" Text="可以用手机号登录，也可以直接扫码登录。" Style="{StaticResource MutedText}" Margin="0,12,0,0" Visibility="Collapsed"/>
+        <TextBlock x:Name="LoginAvailabilityHint" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
+        <StackPanel Orientation="Horizontal" Margin="0,16,0,14">
+         <Border Width="30" Height="30" CornerRadius="15" Background="{StaticResource AccentSoft}" Margin="0,0,10,0"><Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoUser}" Stroke="{StaticResource Accent}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox></Border>
+         <TextBlock x:Name="AccountBadge" Text="尚无已确认账号" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </StackPanel>
+        <Border Background="#0F6A4DF5" Padding="18" CornerRadius="14">
+         <StackPanel>
+          <TextBlock x:Name="ActionMessage" Text="开启总开关后，选择平台开始登录。" TextWrapping="Wrap" LineHeight="21"/>
+          <Grid x:Name="LoginQrPanel" Visibility="Collapsed" Margin="0,14,0,0">
+           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+           <Border Background="White" Padding="10" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1"><Image x:Name="LoginQrImage" Width="230" Height="230" Stretch="Uniform"/></Border>
+           <StackPanel Grid.Column="1" Margin="22,6,0,0">
+            <TextBlock Text="用手机 Telegram 扫码" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Text="设置 → 设备 → 连接桌面设备，扫描左侧二维码并在手机上确认。" Style="{StaticResource MutedText}" Margin="0,10,0,12"/>
+            <TextBlock x:Name="LoginQrCountdown" TextWrapping="Wrap" Foreground="{StaticResource Warn}"/>
+           </StackPanel>
+          </Grid>
+          <StackPanel x:Name="InputPanel" Visibility="Collapsed" Margin="0,14,0,0" MaxWidth="460" HorizontalAlignment="Left">
+           <TextBlock x:Name="InputLabel" Margin="0,0,0,8" FontWeight="SemiBold"/>
+           <TextBox x:Name="PhoneInput" MaxLength="4096"/>
+           <PasswordBox x:Name="SecretInput" MaxLength="4096"/>
+           <WrapPanel Margin="0,10,0,0">
+            <Button x:Name="SubmitInputButton" Content="提交" Click="SubmitInput_Click" Style="{StaticResource Primary}"/>
+            <Button x:Name="ResendCodeButton" Content="重新发送验证码" Click="ResendCode_Click" IsEnabled="False" Visibility="Collapsed"/>
+           </WrapPanel>
+          </StackPanel>
+          <Button x:Name="ContinueButton" Content="已处理，继续" Click="Continue_Click" HorizontalAlignment="Left" Margin="0,12,0,0" IsEnabled="False"/>
+         </StackPanel>
+        </Border>
        </StackPanel>
       </Border>
+     </ScrollViewer>
+    </TabItem>
 
-      <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-       <StackPanel>
-        <TextBlock Text="维护" Style="{StaticResource CardTitle}"/>
+    <TabItem Header="历史" Tag="{StaticResource IcoClock}">
+     <Border Style="{StaticResource Card}" Padding="0">
+      <Grid>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+       <DockPanel Margin="22,16,16,10">
+        <TextBlock DockPanel.Dock="Right" Text="双击一行可以打开它的清单" Foreground="{StaticResource Faint}" FontSize="12" VerticalAlignment="Center"/>
         <WrapPanel>
-         <Button Content="清理缩略图缓存" Click="ClearCache_Click"/>
-         <Button Content="测量浏览器数据" Click="MeasureBrowser_Click"/>
-         <Button Content="导出诊断报告" Click="Export_Click"/>
+         <Button Content="打开清单" Tag="{StaticResource IcoList}" Click="OpenHistory_Click" Style="{StaticResource Soft}"/>
+         <Button x:Name="RescanButton" Content="重新扫描" Tag="{StaticResource IcoRefresh}" Click="Rescan_Click"/>
+         <Button Content="停止任务" Tag="{StaticResource IcoStop}" Click="StopHistory_Click"/>
         </WrapPanel>
-        <TextBlock x:Name="CacheSize" Style="{StaticResource MutedText}" FontSize="12" Margin="0,10,0,0"/>
-        <TextBlock x:Name="BrowserSize" Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"/>
-        <TextBlock x:Name="DataLocation" Style="{StaticResource MutedText}" FontSize="11" Foreground="{StaticResource Faint}" Margin="0,14,0,0"/>
+       </DockPanel>
+       <DataGrid x:Name="HistoryGrid" Grid.Row="1" Margin="10,0,8,8" IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="History_DoubleClick" MinRowHeight="62">
+        <DataGrid.Columns>
+         <DataGridTextColumn Header="平台" Binding="{Binding Platform}" Width="80" ElementStyle="{StaticResource ReadableCell}"/>
+         <DataGridTextColumn Header="来源" Binding="{Binding Source}" Width="*" MinWidth="180" ElementStyle="{StaticResource ReadableCell}"/>
+         <DataGridTextColumn Header="时间" Binding="{Binding Created}" Width="110" ElementStyle="{StaticResource MutedCell}"/>
+         <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="100" ElementStyle="{StaticResource JobStatusCell}"/>
+         <DataGridTextColumn Header="结果" Binding="{Binding Detail}" Width="1.6*" MinWidth="260" ElementStyle="{StaticResource MutedCell}"/>
+        </DataGrid.Columns>
+       </DataGrid>
+       <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+        <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasItems, ElementName=HistoryGrid}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
+        <Border Width="64" Height="64" CornerRadius="32" Background="{StaticResource AccentSoft}" HorizontalAlignment="Center"><Viewbox Width="30" Height="30"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoClock}" Stroke="{StaticResource Accent}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox></Border>
+        <TextBlock Text="还没有历史记录" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,8"/>
+        <TextBlock Text="扫描或下载过的任务会出现在这里。" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
        </StackPanel>
-      </Border>
-     </StackPanel>
-    </ScrollViewer>
-   </TabItem>
-  </TabControl>
+      </Grid>
+     </Border>
+    </TabItem>
 
-  <!-- App title and master switch sit on the tab strip row. -->
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Left" Height="50" IsHitTestVisible="False">
-   <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource Accent}" VerticalAlignment="Center"><TextBlock Text="媒" Foreground="White" FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-   <TextBlock Text="统一媒体管理器" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0"/>
-   <TextBlock x:Name="FixtureLabel" Visibility="Collapsed"/>
-  </StackPanel>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Height="50">
-   <TextBlock x:Name="OwnedCount" Visibility="Collapsed"/>
-   <Button x:Name="MasterButton" Content="总开关：关 · 点击开启" Click="Master_Click" Style="{StaticResource Primary}" Margin="0" VerticalAlignment="Center" MinWidth="150"/>
-  </StackPanel>
+    <TabItem Header="设置" Tag="{StaticResource IcoSliders}">
+     <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="0,0,12,6">
+       <Border Style="{StaticResource Card}">
+        <StackPanel>
+         <TextBlock Text="下载设置" Style="{StaticResource CardTitle}"/>
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="下载位置" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="OutputFolder" Grid.Column="1"/>
+          <Button Grid.Column="2" Content="选择…" Tag="{StaticResource IcoFolder}" Click="PickFolder_Click" Margin="8,0,0,0"/>
+         </Grid>
+         <Border Style="{StaticResource RowLine}"/>
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="分类" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="CategoryInput" Grid.Column="1" Width="240" HorizontalAlignment="Left" ToolTip="可留空；填写后新任务会放进这个子文件夹"/>
+          <TextBlock Grid.Column="2" Text="可以不填。填了以后，新任务会放进这个子文件夹" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Faint}" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+         </Grid>
+         <Border Style="{StaticResource RowLine}"/>
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="扫描上限" Style="{StaticResource FieldLabel}"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal"><TextBox x:Name="ScanLimit" Width="100" Text="0"/><TextBlock Text="条，填 0 表示不限" Style="{StaticResource FieldLabel}" Foreground="{StaticResource Faint}" Margin="12,0,0,0"/></StackPanel>
+         </Grid>
+         <Border Style="{StaticResource RowLine}"/>
+         <CheckBox x:Name="FolderPerTaskBox" Style="{StaticResource Switch}" IsChecked="True" Content="每次下载单独一个文件夹，文件平铺在里面"/>
+         <Button x:Name="SaveSettingsButton" Content="保存设置" Tag="{StaticResource IcoCheck}" Click="SaveSettings_Click" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+        </StackPanel>
+       </Border>
 
-  <Border Grid.Row="1" Margin="0,12,0,0" Padding="14,9" CornerRadius="8" Background="{StaticResource Surface}" BorderBrush="{StaticResource Line}" BorderThickness="1">
-   <StackPanel>
-    <TextBlock x:Name="StatusLine" Text="总开关已关闭。点右上角开启后才能登录、扫描和下载。" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
-    <TextBlock x:Name="ResourceLine" Visibility="Collapsed"/>
-    <TextBlock x:Name="HostResourceLine" Visibility="Collapsed"/>
+       <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+        <StackPanel x:Name="EdgeBridgeSettings">
+         <TextBlock Text="抖音 Edge 桥接" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
+         <TextBlock Text="抖音的收藏、喜欢和作者作品，由你自己的 Edge 浏览器把列表发过来。" Style="{StaticResource MutedText}" Margin="0,0,0,14"/>
+         <WrapPanel>
+          <CheckBox x:Name="BridgeEnabledBox" Style="{StaticResource Switch}" Content="启用" Checked="BridgeEnabled_Changed" Unchecked="BridgeEnabled_Changed" VerticalAlignment="Center" Margin="0,0,28,0"/>
+          <TextBlock Text="端口" Style="{StaticResource FieldLabel}"/><TextBox x:Name="BridgePort" Text="47631" Width="90" MaxLength="5" Margin="0,0,8,0"/><Button Content="应用" Click="BridgeApply_Click"/>
+         </WrapPanel>
+         <TextBlock x:Name="BridgeStatus" Text="桥接已关闭。" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
+         <Border Style="{StaticResource RowLine}"/>
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="配对令牌" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="BridgeToken" Grid.Column="1" IsReadOnly="True" Margin="0,0,8,0"/>
+          <Button x:Name="BridgeShowButton" Grid.Column="2" Content="显示" Click="BridgeShow_Click"/>
+          <Button Grid.Column="3" Content="复制" Click="BridgeCopy_Click"/>
+          <Button Grid.Column="4" Content="重新生成" Click="BridgeRegenerate_Click" Margin="0"/>
+         </Grid>
+         <WrapPanel Margin="0,14,0,0"><Button Content="安装说明" Tag="{StaticResource IcoInfo}" Click="BridgeInstructions_Click" Style="{StaticResource Soft}"/><Button x:Name="BridgeNextStep" Content="下一步" Click="BridgeNext_Click" Visibility="Collapsed"/></WrapPanel>
+         <TextBlock x:Name="BridgeInstallStep" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+        </StackPanel>
+       </Border>
+
+       <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+        <StackPanel>
+         <TextBlock Text="维护" Style="{StaticResource CardTitle}"/>
+         <WrapPanel ItemHeight="40">
+          <Button Content="清理缩略图缓存" Click="ClearCache_Click"/>
+          <Button Content="测量浏览器数据" Click="MeasureBrowser_Click"/>
+          <Button Content="导出诊断报告" Tag="{StaticResource IcoExport}" Click="Export_Click"/>
+         </WrapPanel>
+         <TextBlock x:Name="CacheSize" Style="{StaticResource MutedText}" FontSize="12" Margin="0,10,0,0"/>
+         <TextBlock x:Name="BrowserSize" Style="{StaticResource MutedText}" FontSize="12" Margin="0,4,0,0"/>
+         <TextBlock x:Name="DataLocation" Style="{StaticResource MutedText}" FontSize="11" Foreground="{StaticResource Faint}" Margin="0,14,0,0"/>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+     </ScrollViewer>
+    </TabItem>
+   </TabControl>
+
+   <!-- App mark and master switch sit on the navigation row. -->
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Left" Height="68" IsHitTestVisible="False">
+    <Image Source="Assets/logo.png" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
+    <TextBlock Text="统一媒体管理器" FontSize="16.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="11,0,0,0"/>
+    <TextBlock x:Name="FixtureLabel" Visibility="Collapsed"/>
    </StackPanel>
-  </Border>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Height="68">
+    <TextBlock x:Name="OwnedCount" Visibility="Collapsed"/>
+    <Button x:Name="MasterButton" Content="总开关：关 · 点击开启" Tag="off" Click="Master_Click" Style="{StaticResource Master}" VerticalAlignment="Center"/>
+   </StackPanel>
+
+   <Border Grid.Row="1" Margin="0,12,0,0" Padding="14,10" CornerRadius="14" Background="#B3FFFFFF" BorderBrush="#F2FFFFFF" BorderThickness="1">
+    <DockPanel>
+     <Viewbox DockPanel.Dock="Left" Width="16" Height="16" Margin="0,1,9,0" VerticalAlignment="Top"><Canvas Width="24" Height="24"><Path Data="{StaticResource IcoInfo}" Stroke="{StaticResource AccentGradient}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/></Canvas></Viewbox>
+     <StackPanel>
+      <TextBlock x:Name="StatusLine" Text="总开关已关闭。点右上角开启后才能登录、扫描和下载。" TextWrapping="Wrap" Foreground="{StaticResource Ink}"/>
+      <TextBlock x:Name="ResourceLine" Visibility="Collapsed"/>
+      <TextBlock x:Name="HostResourceLine" Visibility="Collapsed"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+  </Grid>
  </Grid>
 </Window>

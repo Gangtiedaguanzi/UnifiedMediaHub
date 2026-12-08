@@ -21,4 +21,7 @@ try {
  throw
 }
 Copy-Item -LiteralPath (Join-Path $release 'docs/usage.md') -Destination (Join-Path $install '使用说明.md') -Force
+# A copy of the icon at a path that stays the same between versions, for shortcuts that do not point at the exe itself.
+$releaseIcon=Join-Path $release 'UnifiedMediaHub.ico';$stableIcon=Join-Path $install '统一媒体管理器.ico'
+if(Test-Path -LiteralPath $releaseIcon){if((Test-Path -LiteralPath $stableIcon) -and ((Get-Item -LiteralPath $stableIcon -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Reparse publication target rejected.'};Copy-Item -LiteralPath $releaseIcon -Destination $stableIcon -Force}
 [pscustomobject]@{shortcut=$shortcut;target=$read.TargetPath;arguments=$read.Arguments;workingDirectory=$read.WorkingDirectory;version=$Version;dataRoot=Join-Path $install 'data'}

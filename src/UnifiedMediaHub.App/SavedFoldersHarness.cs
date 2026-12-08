@@ -34,6 +34,7 @@ internal static class SavedFoldersHarness
         var directory=services.Repository.ListJobs().Single();Check(directory.Source.Kind=="saved_folders"&&services.Repository.GetFolders(directory.Id).Count==2,"Directory did not persist its metadata.");
         var folders=window.Folders.Items.Cast<WorkerFolder>().ToArray();Check(folders[0].Title==folders[1].Title&&folders[0].Id!=folders[1].Id&&folders[0].ItemCount==null,"Same-name or unknown-count metadata lost.");
         window.Folders.SelectedIndex=1;await Wait(()=>window.FolderScanButton.IsEnabled);Check(fixture.Requests==1,"Selection started a scan automatically.");
+        await Task.Delay(300);SmokeHarness.Capture(window,Path.Combine(output,"saved-folders-picker.png"));
         window.FolderScanLimit.Text="2";fixture.ScanCount=2;Click(window.FolderScanButton);await window.LastAction;await Task.Delay(450);
         var selected=services.Repository.ListJobs().Single(j=>j.Source.Kind=="saved_folder");
         Check(selected.Source.FolderId==folders[1].Id&&selected.Source.AccountId==directory.Source.AccountId&&selected.Source.Url==directory.Source.Url&&selected.Source.MaxItems==2,"Selected source changed folder or account scope.");

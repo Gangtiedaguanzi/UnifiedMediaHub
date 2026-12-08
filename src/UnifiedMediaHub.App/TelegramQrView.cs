@@ -33,16 +33,16 @@ public partial class MainWindow
   LoginMethodHint.Visibility=telegram?Visibility.Visible:Visibility.Collapsed;
   var available=services.Hub.Enabled&&services.Hub.ActiveCount==0&&services.Hub.PendingCount==0;
   LoginButton.IsEnabled=LoginQrButton.IsEnabled=available;
-  if(!services.Hub.Enabled)LoginAvailabilityHint.Text="总开关已关闭。请先开启总开关，再手动选择登录方式。";
-  else if(available)LoginAvailabilityHint.Text=telegram?"当前可登录：请选择手机号登录或扫码登录。只有点击登录入口才会开始操作。":"当前可登录：点击“打开专用登录”开始操作。";
+  if(!services.Hub.Enabled)LoginAvailabilityHint.Text="先打开右上角的总开关，才能登录。";
+  else if(available)LoginAvailabilityHint.Text=telegram?"现在可以登录，选一种方式开始。":"现在可以登录：点“打开专用登录”。";
   else{
    var active=services.Hub.ActiveJobId is string id?services.Repository.GetJob(id)?.Source.Platform:null;
    var queued=services.Hub.QueueSnapshot.Select(q=>services.Repository.GetJob(q.JobId)?.Source.Platform).Where(p=>p!=null).Distinct().ToArray();
-   if((active==null||active==platform)&&queued.All(p=>p==platform))LoginAvailabilityHint.Text=$"{UserText.Platform(platform)} 有运行或排队任务。如需选择登录方式，请先点击“停止该平台”，等待自有操作和排队均为 0，再选择所需登录方式。";
+   if((active==null||active==platform)&&queued.All(p=>p==platform))LoginAvailabilityHint.Text=$"{UserText.Platform(platform)} 还有任务在运行或排队。要登录，请先点“停止该平台”，等任务停下后再选登录方式。";
    else{
     var busy=active==null?"当前有排队任务":$"{UserText.Platform(active)} 正在运行任务";
     if(queued.Length>0)busy+="；排队平台："+string.Join("、",queued.Select(p=>UserText.Platform(p!)));
-    LoginAvailabilityHint.Text=busy+"。请等待任务结束，或选择对应平台点击“停止该平台” / 到“历史”页停止相应任务及排队。自有操作和排队均为 0 后才能登录；只停止当前所选平台不会清除其他平台任务。";
+    LoginAvailabilityHint.Text=busy+"。请等任务结束；也可以选对应平台点“停止该平台”，或到“历史”页停止任务。全部停下后才能登录；只停当前平台不会停掉其他平台的任务。";
    }
   }
   if(qrAttemptJob==null)return;

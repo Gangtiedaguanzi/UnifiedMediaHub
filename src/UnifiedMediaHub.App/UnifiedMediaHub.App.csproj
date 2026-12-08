@@ -2,7 +2,10 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF>
     <AssemblyName>UnifiedMediaHub</AssemblyName><RootNamespace>UnifiedMediaHub.App</RootNamespace>
-    <StartupObject>UnifiedMediaHub.App.Program</StartupObject><ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>UnifiedMediaHub.App.Program</StartupObject><ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>Assets/app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup><Resource Include="Assets/app.ico" /><Resource Include="Assets/logo.png" /></ItemGroup>
+  <!-- A copy of the icon next to the exe, so shortcuts can point at a file that stays put between versions. -->
+  <ItemGroup><None Include="Assets/app.ico" Link="UnifiedMediaHub.ico" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../UnifiedMediaHub.Core/UnifiedMediaHub.Core.csproj" /></ItemGroup>
 </Project>

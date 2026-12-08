@@ -142,6 +142,11 @@ internal static class SmokeHarness
             Check(!services.Hub.Enabled && fixture.Requests==0,"Idle launch admitted work");
             var process=Process.GetCurrentProcess();process.Refresh();observations["idleWorkingSetBytes"]=process.WorkingSet64;observations["idlePrivateBytes"]=process.PrivateMemorySize64;observations["pid"]=process.Id;observations["idleWorkerStarts"]=fixture.Requests;
             Capture(window,Path.Combine(output,"01-idle-1200.png"));
+            // The other two ways to add content, plus the Douyin notice; switching views starts no work.
+            window.SourceMode.SelectedIndex=1;await Idle();Capture(window,Path.Combine(output,"01b-source-account.png"));
+            window.SourcePlatform.SelectedIndex=1;await Idle();Capture(window,Path.Combine(output,"01c-source-douyin.png"));window.SourcePlatform.SelectedIndex=0;
+            window.SourceMode.SelectedIndex=2;await Idle();Capture(window,Path.Combine(output,"01d-source-telegram.png"));
+            window.SourceMode.SelectedIndex=0;await Idle();Check(fixture.Requests==0,"Switching source views started work");
             window.SourceUrl.Text="https://x.com/fixtureAuthor";Click(window.ScanButton);await window.LastAction;Check(fixture.Requests==0,"Disabled scan ran");
             Click(window.MasterButton);await window.LastAction;Check(fixture.Requests==0,"Enabling started work");
             Click(window.ScanButton);await window.LastAction;await Idle();Check(window.Rows.Count==80,"Scan UI failed");
