@@ -20,6 +20,14 @@ try {
  if($changedLink){if($oldLink){[IO.File]::Copy($linkBackup,$shortcut,$true)}else{[IO.File]::Delete($shortcut)}}
  throw
 }
+# A portable copy is started from 双击启动.cmd. Make it open the version CURRENT.txt names, so switching
+# versions (and switching back) keeps it working. Plain ASCII, so cmd reads it the same on any code page.
+$launcher=Join-Path $install '双击启动.cmd'
+if((Test-Path -LiteralPath $launcher -PathType Leaf) -and ([IO.File]::ReadAllText($launcher)).Contains('UnifiedMediaHub.exe')){
+ if((Get-Item -LiteralPath $launcher -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse publication target rejected.'}
+ $text=(@('@echo off','set "UMH_VERSION="','set /p UMH_VERSION=<"%~dp0CURRENT.txt"','start "" "%~dp0releases\%UMH_VERSION%\UnifiedMediaHub.exe" --data-root "%~dp0data"') -join "`r`n")+"`r`n"
+ if([IO.File]::ReadAllText($launcher) -cne $text){$tempLauncher=Join-Path $install ($stamp+'.cmd');[IO.File]::WriteAllText($tempLauncher,$text,[Text.Encoding]::ASCII);[IO.File]::Replace($tempLauncher,$launcher,$launcher+'.backup-'+$stamp)}
+}
 Copy-Item -LiteralPath (Join-Path $release 'docs/usage.md') -Destination (Join-Path $install '使用说明.md') -Force
 # A copy of the icon at a path that stays the same between versions, for shortcuts that do not point at the exe itself.
 $releaseIcon=Join-Path $release 'UnifiedMediaHub.ico';$stableIcon=Join-Path $install '统一媒体管理器.ico'

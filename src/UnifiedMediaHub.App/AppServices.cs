@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using UnifiedMediaHub.Core;
 using UnifiedMediaHub.Core.Runtime;
+using UnifiedMediaHub.Core.Updates;
 
 namespace UnifiedMediaHub.App;
 
@@ -26,6 +27,13 @@ public sealed class AppServices : IDisposable
     public BridgeEndpoint? Bridge {get;private set;}
     public BridgePairing? Pairing {get;private set;}
     public Func<BridgePayload,CancellationToken,Task<BridgeImportResult>>? BridgeImporter {get;set;}
+    public InstallLayout? UpdateLayout {get;}
+    public string? UpdateProblem {get;}
+    public ReleaseVersion? CurrentVersion {get;}
+    public bool RestartRequested {get;set;}
+    // A scan, download or login that a version switch or restart must not cut off.
+    public bool UpdateBusy=>Hub.ActiveCount>0||Hub.PendingCount>0;
+    public UpdateClient CreateUpdateClient()=>new(Smoke?new SmokeUpdateFeed():null);
     readonly SemaphoreSlim bridgeState=new(1);
     public AppServices(string root,string? smoke,DataRootLease? startupLease=null)
     {
@@ -48,6 +56,11 @@ public sealed class AppServices : IDisposable
             // Close the port immediately even when the coordinator disables
             // itself (for example, metadata-space failure), then join retirement
             // through the normal Stop/Dispose path.
+            // Self-update only for the standard install layout; the offline smoke reads a synthetic feed and never installs.
+            string? updateProblem="smoke";
+            UpdateLayout=Smoke?null:InstallLayout.Resolve(AppContext.BaseDirectory,LoadedReleaseId,DataRoot,out updateProblem);
+            UpdateProblem=updateProblem;
+            CurrentVersion=ReleaseVersion.TryParse(LoadedReleaseId,out var running)?running:Smoke&&ReleaseVersion.TryParse("0.1.0-preview.1",out var synthetic)?synthetic:null;
             Hub.Changed+=changedJobId=>{if(!Hub.Enabled&&Bridge!=null)_=Bridge.StopAsync();};
             Hub.Message+=(_,evt)=>
             {

@@ -691,6 +691,28 @@
         </StackPanel>
        </Border>
 
+       <Border x:Name="UpdateCard" Style="{StaticResource Card}" Margin="0,14,0,0">
+        <StackPanel>
+         <TextBlock Text="版本更新" Style="{StaticResource CardTitle}" Margin="0,0,0,6"/>
+         <TextBlock Text="只在你点“检查更新”时联网，读取 GitHub 上的发布信息。不会自动检查，也不在后台运行。" Style="{StaticResource MutedText}" Margin="0,0,0,12"/>
+         <TextBlock x:Name="UpdateVersion" FontWeight="SemiBold" Margin="0,0,0,12"/>
+         <WrapPanel ItemHeight="40">
+          <Button x:Name="CheckUpdateButton" Content="检查更新" Tag="{StaticResource IcoRefresh}" Click="CheckUpdate_Click" Style="{StaticResource Soft}"/>
+          <Button x:Name="InstallUpdateButton" Content="下载并安装" Tag="{StaticResource IcoDownload}" Click="InstallUpdate_Click" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+          <Button x:Name="CancelUpdateButton" Content="取消" Click="CancelUpdate_Click" Visibility="Collapsed"/>
+          <Button x:Name="RestartButton" Content="立即重启" Tag="{StaticResource IcoRefresh}" Click="Restart_Click" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+          <Button x:Name="ReleasePageButton" Content="打开发布页面" Tag="{StaticResource IcoLink}" Click="ReleasePage_Click" Style="{StaticResource Ghost}" Visibility="Collapsed"/>
+         </WrapPanel>
+         <ProgressBar x:Name="UpdateProgressBar" Height="6" Maximum="1" Margin="0,12,0,0" Visibility="Collapsed">
+          <ProgressBar.Template><ControlTemplate TargetType="ProgressBar">
+           <Grid><Border CornerRadius="3" Background="{StaticResource Line}"/><Border x:Name="PART_Track"/><Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3" Background="{StaticResource AccentGradient}"/></Grid>
+          </ControlTemplate></ProgressBar.Template>
+         </ProgressBar>
+         <TextBlock x:Name="UpdateStatus" Style="{StaticResource MutedText}" Margin="0,10,0,0"/>
+         <TextBlock x:Name="UpdateNotes" Style="{StaticResource MutedText}" FontSize="12" Margin="0,8,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+       </Border>
+
        <Border Style="{StaticResource Card}" Margin="0,14,0,0">
         <StackPanel>
          <TextBlock Text="维护" Style="{StaticResource CardTitle}"/>

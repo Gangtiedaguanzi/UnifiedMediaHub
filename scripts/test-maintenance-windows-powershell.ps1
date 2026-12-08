@@ -17,8 +17,14 @@ foreach($version in @('old','new')){
  SaveManifest $release $manifest
  Verify $release|Out-Null
 }
+$launcher=Join-Path $install '双击启动.cmd';[IO.File]::WriteAllText($launcher,"start `"`" `"%~dp0releases\new\UnifiedMediaHub.exe`" --data-root `"%~dp0data`"`r`n",[Text.Encoding]::ASCII)
 & (Join-Path $MaintenanceRoot 'activate.ps1') -Version old -InstallRoot $install|Out-Null
 $link=Join-Path $install '统一媒体管理器.lnk';$pointer=Join-Path $install 'CURRENT.txt'
+# The portable launcher now follows CURRENT.txt instead of a fixed version; its old text is kept as a backup.
+$launcherText=[IO.File]::ReadAllText($launcher)
+if(-not $launcherText.Contains('set /p UMH_VERSION=<"%~dp0CURRENT.txt"') -or $launcherText.Contains('releases\new') -or $launcherText.Contains('releases\old')){throw 'Portable launcher was not switched to CURRENT.txt'}
+if(@(Get-ChildItem -LiteralPath $install -Filter '双击启动.cmd.backup-*').Count -ne 1){throw 'Portable launcher backup missing'}
+if(@([IO.File]::ReadAllBytes($launcher)|Where-Object {$_ -gt 127}).Count){throw 'Portable launcher must stay ASCII'}
 if(-not (Test-Path -LiteralPath $link)){throw 'Chinese shortcut filename was corrupted'}
 $shell=New-Object -ComObject WScript.Shell;$actual=$shell.CreateShortcut($link)
 if($actual.Description -ne '统一媒体管理器：离线预览，真实平台待验证' -or $actual.Arguments -ne ('--data-root "'+(Join-Path $install 'data')+'"')){throw 'Chinese shortcut metadata/path was corrupted'}

@@ -161,6 +161,10 @@ internal static class SmokeHarness
             Capture(window,Path.Combine(output,"04-large-list.png"));
             window.Pages.SelectedIndex=2;await Idle();Capture(window,Path.Combine(output,"05-history.png"));
             window.Pages.SelectedIndex=3;window.OutputFolder.Text=Path.Combine(output,"chosen-output");Click(window.SaveSettingsButton);await window.LastAction;Check(services.Settings.DownloadRoot==Path.GetFullPath(window.OutputFolder.Text),"Settings handler failed");await Idle();Capture(window,Path.Combine(output,"06-settings.png"));
+            // Update check against the synthetic feed below (no network): a newer version is offered, installing stays off.
+            Click(window.CheckUpdateButton);await window.LastAction;await Idle();
+            Check(window.UpdateStatus.Text.Contains("99.0.0-preview.1")&&window.InstallUpdateButton.IsVisible&&!window.InstallUpdateButton.IsEnabled&&window.UpdateNotes.Text.Contains("模拟"),"Update check UI failed");
+            window.UpdateCard.BringIntoView();await Idle();Capture(window,Path.Combine(output,"06b-update-check.png"));observations["updateCheck"]="synthetic feed offered 99.0.0-preview.1; install disabled in smoke";
             window.Pages.SelectedIndex=1;window.LoginPlatform.SelectedIndex=1;Click(window.LoginButton);var login=window.LastAction;await WaitUntil(()=>window.SecretInput.IsVisible);
             Check(window.PhoneInput.Visibility==Visibility.Collapsed,"Telegram code was not masked");
             window.LoginPlatform.SelectedIndex=2;Check(!window.SecretInput.IsVisible&&!window.ResendCodeButton.IsEnabled,"Other platform exposed Telegram input");
@@ -203,5 +207,16 @@ internal static class SmokeHarness
             var mountain=new StreamGeometry();using(var g=mountain.Open()){g.BeginFigure(new Point(0,80),true,true);g.LineTo(new Point(48,22),true,false);g.LineTo(new Point(94,80),true,false);g.LineTo(new Point(122,45),true,false);g.LineTo(new Point(160,80),true,false);g.LineTo(new Point(160,100),true,false);g.LineTo(new Point(0,100),true,false);}drawing.DrawGeometry(new SolidColorBrush(Color.FromRgb(61,110,113)),null,mountain);drawing.DrawRectangle(new SolidColorBrush(Color.FromRgb(224,231,213)),null,new Rect(0,82,160,18));
         }
         var bitmap=new RenderTargetBitmap(160,100,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var data=new MemoryStream();encoder.Save(data);return "data:image/png;base64,"+Convert.ToBase64String(data.ToArray());
+    }
+}
+
+// Offline smoke only: stands in for GitHub's release list. Any other address fails, so the smoke never reaches the network.
+internal sealed class SmokeUpdateFeed : System.Net.Http.HttpMessageHandler
+{
+    const string Feed="""[{"tag_name":"v99.0.0-preview.1","name":"模拟版本（离线测试）","draft":false,"body":"## 这一版的改动\n\n- 离线测试用的模拟版本，不会真的下载。","assets":[{"name":"UnifiedMediaHub-99.0.0-preview.1-win-x64.zip","size":348671574,"state":"uploaded","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}]""";
+    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request,CancellationToken ct)
+    {
+        if(request.RequestUri!=UnifiedMediaHub.Core.Updates.UpdateFeed.ReleasesApi)throw new System.Net.Http.HttpRequestException("offline smoke: no network");
+        return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new System.Net.Http.StringContent(Feed)});
     }
 }

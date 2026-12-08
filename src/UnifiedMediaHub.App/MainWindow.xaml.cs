@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using UnifiedMediaHub.Core;
+using UnifiedMediaHub.Core.Updates;
 
 namespace UnifiedMediaHub.App;
 
@@ -39,7 +40,7 @@ public partial class MainWindow : Window
         OutputFolder.Text=services.Settings.DownloadRoot; ScanLimit.Text=services.Settings.MaxScanItems.ToString(); FolderPerTaskBox.IsChecked=services.Settings.FolderPerTask;
         DestinationLabel.Text="保存到："+services.Settings.DownloadRoot; DataLocation.Text="当前版本："+services.LoadedReleaseId+"\n数据目录："+services.DataRoot;
         FixtureLabel.Text=services.Smoke?"离线合成样本 · 无真实账号或平台请求":"本地预览版本 · 部分来源仍在完善";
-        InitializeBridge();RefreshRecognition();RefreshSourcePanels();
+        InitializeBridge();InitializeUpdate();RefreshRecognition();RefreshSourcePanels();
         services.Hub.Changed+=_=>dirty=true;
         services.Hub.Message+=(id,e)=>Dispatcher.BeginInvoke(()=>HandleMessage(id,e));
         refreshTimer=new DispatcherTimer(TimeSpan.FromMilliseconds(350),DispatcherPriority.Background,(_,_)=>{if(dirty){dirty=false;Refresh();}RefreshCounts();},Dispatcher);
@@ -398,6 +399,74 @@ public partial class MainWindow : Window
         var host=latest?.Metrics;
         HostResourceLine.Text=host?.SampledAt==null?"主界面内存：尚无采样":$"主界面（最近采样 {host.SampledAt.Value.ToLocalTime():HH:mm:ss}）· 私有提交 {Bytes(host.HostPrivateCommitBytes)} · 工作集 {Bytes(host.HostWorkingSetBytes)}";
     }
+    // Version update (Settings page). The network is used only when one of these buttons is clicked.
+    UpdateRelease? offeredUpdate;
+    CancellationTokenSource? updateCancel;
+    string? updateStage;
+    void InitializeUpdate()
+    {
+        UpdateVersion.Text="当前版本："+services.LoadedReleaseId;
+        CheckUpdateButton.IsEnabled=services.CurrentVersion!=null;
+        if(services.UpdateLayout==null)UpdateStatus.Text=UpdateText.Problem(services.UpdateProblem);
+    }
+    void CheckUpdate_Click(object sender,RoutedEventArgs e)=>Start(async()=>
+    {
+        if(services.CurrentVersion is not {} current||updateCancel!=null)return;
+        CheckUpdateButton.IsEnabled=false;InstallUpdateButton.Visibility=Visibility.Collapsed;ReleasePageButton.Visibility=Visibility.Collapsed;UpdateNotes.Visibility=Visibility.Collapsed;
+        UpdateStatus.Text="正在读取 GitHub 上的发布信息…";
+        try
+        {
+            using var client=services.CreateUpdateClient();
+            var check=await Task.Run(()=>client.CheckAsync(current,CancellationToken.None));
+            offeredUpdate=check.Newer;
+            if(offeredUpdate is not {} release){UpdateStatus.Text=$"已是最新版本（{current.Text}）。";return;}
+            var blocked=!release.Installable?UpdateText.Error(new("no_checksum")):services.UpdateLayout==null?UpdateText.Problem(services.UpdateProblem):null;
+            UpdateStatus.Text=$"有新版本：{release.Version.Text}，下载约 {UpdateText.Size(release.Size)}。"+(blocked==null?"":"\n"+blocked);
+            UpdateNotes.Text=release.Notes;UpdateNotes.Visibility=release.Notes.Length>0?Visibility.Visible:Visibility.Collapsed;
+            InstallUpdateButton.Visibility=Visibility.Visible;InstallUpdateButton.IsEnabled=blocked==null;ReleasePageButton.Visibility=Visibility.Visible;
+        }
+        catch(UpdateException error){UpdateStatus.Text=UpdateText.Error(error);}
+        finally{CheckUpdateButton.IsEnabled=true;}
+    });
+    void InstallUpdate_Click(object sender,RoutedEventArgs e)=>Start(async()=>
+    {
+        if(offeredUpdate is not {} release||services.UpdateLayout is not {} layout||updateCancel!=null)return;
+        if(services.UpdateBusy){UpdateStatus.Text=UpdateText.Error(new("busy"));return;}
+        var question=$"下载并安装 {release.Version.Text}？\n\n要下载约 {UpdateText.Size(release.Size)}。新版本放进一个新的版本文件夹；当前版本、登录、下载历史和设置都不会改动。装好后重启程序就会用新版本。";
+        if(MessageBox.Show(this,question,"版本更新",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;
+        updateCancel=new();var token=updateCancel.Token;
+        CheckUpdateButton.IsEnabled=false;InstallUpdateButton.Visibility=Visibility.Collapsed;CancelUpdateButton.Visibility=Visibility.Visible;UpdateProgressBar.IsIndeterminate=true;UpdateProgressBar.Visibility=Visibility.Visible;
+        var progress=new Progress<UpdateProgress>(ShowUpdateProgress);
+        try
+        {
+            using var client=services.CreateUpdateClient();
+            var installer=new UpdateInstaller(client,new PowerShellReleaseScripts(),layout,()=>services.UpdateBusy);
+            await Task.Run(()=>installer.InstallAsync(release,progress,token));
+            offeredUpdate=null;ReleasePageButton.Visibility=Visibility.Collapsed;UpdateNotes.Visibility=Visibility.Collapsed;
+            UpdateStatus.Text=$"已安装 {release.Version.Text}。重启程序后使用新版本；旧版本仍留在安装文件夹里，需要时可以切回。";
+            RestartButton.Visibility=Visibility.Visible;
+        }
+        catch(OperationCanceledException){UpdateStatus.Text="已取消。已下载的部分保留着，再点“下载并安装”会接着下载。";InstallUpdateButton.Visibility=Visibility.Visible;}
+        catch(UpdateException error){UpdateStatus.Text=UpdateText.Error(error);InstallUpdateButton.Visibility=Visibility.Visible;}
+        catch(Exception){UpdateStatus.Text=UpdateText.Error(new("install_failed"));InstallUpdateButton.Visibility=Visibility.Visible;throw;}
+        finally{updateStage=null;CancelUpdateButton.Visibility=Visibility.Collapsed;UpdateProgressBar.Visibility=Visibility.Collapsed;CheckUpdateButton.IsEnabled=true;updateCancel.Dispose();updateCancel=null;}
+    });
+    void ShowUpdateProgress(UpdateProgress progress)
+    {
+        if(updateCancel==null)return;
+        updateStage=progress.Stage;UpdateStatus.Text=UpdateText.Stage(progress);
+        UpdateProgressBar.IsIndeterminate=progress.Total<=0;if(progress.Total>0)UpdateProgressBar.Value=(double)progress.Done/progress.Total;
+        // Checking and switching are short and must not be cut in half.
+        CancelUpdateButton.Visibility=progress.Stage is "download" or "hash" or "extract"?Visibility.Visible:Visibility.Collapsed;
+    }
+    void CancelUpdate_Click(object sender,RoutedEventArgs e)=>updateCancel?.Cancel();
+    void Restart_Click(object sender,RoutedEventArgs e)
+    {
+        if(services.UpdateBusy){UpdateStatus.Text="还有扫描、下载或登录在进行。等它们结束后再重启。";return;}
+        services.RestartRequested=true;Close();
+    }
+    void ReleasePage_Click(object sender,RoutedEventArgs e)=>Start(()=>
+    {Process.Start(new ProcessStartInfo((offeredUpdate?.PageUrl??UpdateFeed.ReleasesPage).AbsoluteUri){UseShellExecute=true});return Task.CompletedTask;});
     void OpenHistory_Click(object sender,RoutedEventArgs e)=>OpenHistory();
     void History_DoubleClick(object sender,MouseButtonEventArgs e)=>OpenHistory();
     void OpenHistory(){if(HistoryGrid.SelectedItem is not HistoryRow row)return;currentJobId=row.Job.Id;Rows.Clear();if(ChatDirectoryState.IsDirectory(row.Job.Source)){ClearChatDirectory();StatusLine.Text="此历史记录是聊天目录。请在历史页重新扫描目录，再选择聊天；不会下载目录。";}else if(row.Job.Source.Kind=="saved_folders"){SourcePlatform.SelectedIndex=row.Job.Source.Platform=="douyin"?1:2;ShowFolderDirectory(row.Job);}else if(services.Hub.Enabled){services.Previews.Enable();services.Previews.EnablePlatform(row.Job.Source.Platform);}Pages.SelectedIndex=0;Refresh();}
@@ -464,7 +533,9 @@ public partial class MainWindow : Window
     }
     async void OnClosing(object? sender,CancelEventArgs e)
     {
-        if(closed)return;e.Cancel=true;if(closing)return;closing=true;IsEnabled=false;StatusLine.Text="正在保存并关闭…";refreshTimer.Stop();ClearQr();ClearInput();
+        if(closed)return;e.Cancel=true;if(closing)return;
+        if(updateStage is "verify" or "activate"){StatusLine.Text="正在切换到新版本，请等几秒再关闭。";services.RestartRequested=false;return;}
+        updateCancel?.Cancel();closing=true;IsEnabled=false;StatusLine.Text="正在保存并关闭…";refreshTimer.Stop();ClearQr();ClearInput();
         foreach(var cancel in visibleRows.Values)cancel.Cancel();
         try{await Task.WhenAll(services.Hub.DisableAsync(),services.Previews.StopAsync(),services.StopBridgeAsync());await services.Hub.DisposeAsync();await services.Previews.DisposeAsync();}
         finally{foreach(var cancel in visibleRows.Values)cancel.Dispose();visibleRows.Clear();closed=true;_ = Dispatcher.BeginInvoke(Close);}
