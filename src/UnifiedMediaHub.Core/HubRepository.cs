@@ -241,6 +241,8 @@ public sealed class HubRepository : IDisposable
 
     public void ConfirmBridge(string id)
     {lock(gate){var job=GetJob(id)??throw new KeyNotFoundException();if(job.Source.Kind!="bridge"||job.Source.Bridge==null)throw new InvalidOperationException("不是桥接任务。");job.Source.Bridge.Confirmed=true;Execute("UPDATE jobs SET source=$source,updated_at=$updated WHERE id=$id",null,("$source",Serialize(job.Source)),("$updated",Now()),("$id",id));}}
+    public void SetBridgeItemCount(string id,int count)
+    {lock(gate){var job=GetJob(id)??throw new KeyNotFoundException();if(job.Source.Kind!="bridge"||job.Source.Bridge==null)throw new InvalidOperationException("不是桥接任务。");job.Source.Bridge.ItemCount=Math.Max(0,count);Execute("UPDATE jobs SET source=$source,updated_at=$updated WHERE id=$id",null,("$source",Serialize(job.Source)),("$updated",Now()),("$id",id));}}
     public void ReviewBridgeAccount(string id,string? boundAccount)
     {lock(gate){var job=GetJob(id)??throw new KeyNotFoundException();if(job.Source.Kind!="bridge"||job.Source.Bridge is not {} info)return;if(info.ReviewAccountId==boundAccount)return;info.Confirmed=false;info.ReviewAccountId=boundAccount;info.ConfirmationRequired=!string.IsNullOrEmpty(boundAccount)&&info.ViewerId!=null&&info.ViewerId!=boundAccount;Execute("UPDATE jobs SET source=$source,updated_at=$updated WHERE id=$id",null,("$source",Serialize(job.Source)),("$updated",Now()),("$id",id));}}
     public bool BindAccount(string id, string accountId)
@@ -387,7 +389,7 @@ public sealed class HubRepository : IDisposable
             if (merged.TryGetValue(asset.Index, out var old))
             {
                 asset.Kind = Filled(asset.Kind, old.Kind);
-                if (string.IsNullOrWhiteSpace(asset.Url)) asset.Url = old.Url;
+                if (string.IsNullOrWhiteSpace(asset.Url)) { asset.Url = old.Url; asset.Alternates ??= old.Alternates; }
                 asset.Extension = Filled(asset.Extension, old.Extension);
                 asset.ExpectedBytes ??= old.ExpectedBytes;
                 asset.Width ??= old.Width;

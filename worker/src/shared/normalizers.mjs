@@ -76,13 +76,16 @@ export function normalizeDouyin(raw) {
   const authorId = id(value(author?.secUid)??value(author?.sec_uid)??value(raw.author?.sec_uid));
   const images=Array.isArray(raw.images)?raw.images:[];
   const media = [];
-  const video = (v) => urls(value(v?.playAddr))[0]??urls(value(v?.playApi))[0]??urls(value(v?.play_addr)??v)[0];
+  // Douyin lists each video on more than one CDN line. The first is used; the next two are kept
+  // because one line can crawl at a few KB/s from a given network while another is fast.
+  const lines = (v) => {const list=[urls(value(v?.playAddr)),urls(value(v?.playApi)),urls(value(v?.play_addr)??v)].find(l=>l.length)??[];return [...new Set(list)];};
+  const video = (list, v) => {const all=lines(v);asset(list,"video",all[0],all.length>1?{alternates:all.slice(1,3)}:{});};
   for (const img of images.slice(0, 200)) {
     if(!object(img))continue;
     asset(media, "image", urls(img)[0]);
-    if (object(img.video)) asset(media, "video", video(img.video));
+    if (object(img.video)) video(media, img.video);
   }
-  if (!media.length && object(raw.video)) asset(media, "video", video(raw.video));
+  if (!media.length && object(raw.video)) video(media, raw.video);
   return {
     key: `douyin:${cid}`,
     platform: "douyin",

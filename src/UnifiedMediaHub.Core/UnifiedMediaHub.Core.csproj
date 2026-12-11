@@ -2,4 +2,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Served on the bridge port so Tampermonkey can install and update the matching script. -->
+    <EmbeddedResource Include="..\..\bridge\umh-douyin-bridge.user.js" LogicalName="UnifiedMediaHub.Bridge.UserScript" />
+  </ItemGroup>
 </Project>

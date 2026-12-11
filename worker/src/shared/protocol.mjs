@@ -115,6 +115,7 @@ export function validateRequest(r) {
           (!Number.isSafeInteger(m.expectedBytes) || m.expectedBytes < 0)
         )
           throw new Error("invalid_size");
+        if(m.alternates!=null&&(!Array.isArray(m.alternates)||m.alternates.length>2||m.alternates.some(u=>typeof u!=='string'||u.length>8192||!/^https?:\/\//i.test(u))))throw new Error("invalid_media");
       }
     }
   }

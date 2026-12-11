@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         统一媒体管理器 · 抖音 Edge 桥接
 // @namespace    local.unifiedmediahub.bridge
-// @version      0.1.4
+// @version      0.3.2
 // @description  手动读取可见列表并发送到本机统一媒体管理器；不调用平台接口
 // @match        https://www.douyin.com/*
 // @grant        GM_xmlhttpRequest
@@ -11,15 +11,41 @@
 // @grant        GM_addElement
 // @grant        GM_info
 // @connect      localhost
+// Friend-only and follower-only videos are served only to your own logged-in session; the script fetches those here.
+// @connect      douyin.com
 // @sandbox      raw
 // @noframes
 // @run-at       document-start
 // @license      GPL-3.0-only
+// The manager serves this file on its bridge port, so Tampermonkey can install and update it from there.
+// @updateURL    http://localhost:47631/bridge/v1/douyin/umh-douyin-bridge.user.js
+// @downloadURL  http://localhost:47631/bridge/v1/douyin/umh-douyin-bridge.user.js
 // ==/UserScript==
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 UnifiedMediaHub contributors. See COPYING.
 (function(){
  'use strict';
+ // Keep equal to @version above; the manager compares it with the copy it ships.
+ const SCRIPT_VERSION='0.3.2';
+ // "继续加载" gives up after this many 1.2 s rounds in a row with nothing new (about 15 s).
+ const LOAD_PATIENCE=12;
+ // Hosts that answer only the viewer's own Douyin session (friend-only / follower-only videos). Keep in step with
+ // RESTRICTED_HOSTS in worker/src/shared/bridge-media.mjs.
+ const RESTRICTED_HOSTS=['video-web-cn.douyin.com'],RESTRICTED_MAX_BYTES=1024*1024*1024,UPLOAD_CHUNK=4*1024*1024;
+ // The video URLs the manager will download for a work that only this Edge session can fetch: the main video
+ // of a friend-only work, or the clips of live photos in a picture post (those sit on the same host even when
+ // the post is public). Mirrors normalizeDouyin's choices.
+ function restrictedMedia(aweme,fields=DOUYIN_BRIDGE_FIELDS){
+  const first=(v,depth=0)=>{if(depth>6||v==null)return null;if(typeof v==='string'){try{const u=new URL(v);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?v:null;}catch{return null;}}if(Array.isArray(v)){for(const x of v.slice(0,100)){const u=first(x,depth+1);if(u)return u;}return null;}if(typeof v!=='object')return null;for(const k of fields.url)if(v[k]){const u=first(v[k],depth+1);if(u)return u;}return null;};
+  const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  const pick=v=>object(v)?first(v.playAddr)??first(v.playApi)??first(v.play_addr??v):null;
+  const held=u=>{try{return u&&RESTRICTED_HOSTS.includes(new URL(u).hostname)?new URL(u).href:null;}catch{return null;}};
+  if(!object(aweme))return [];
+  const pictures=(Array.isArray(aweme.images)?aweme.images.slice(0,200):[]).filter(object);
+  const urls=pictures.length?pictures.map(p=>pick(p.video)):[pick(aweme.video)];
+  return [...new Set(urls.map(held).filter(Boolean))];
+ }
+ function restrictedVideo(aweme,fields=DOUYIN_BRIDGE_FIELDS){return Array.isArray(aweme?.images)&&aweme.images.length?null:restrictedMedia(aweme,fields)[0]??null;}
  // Best-effort early captures, NOT a secrecy boundary in a shared realm.
  const apply=Reflect.apply,stringify=JSON.stringify,encode=TextEncoder.prototype.encode,
   regexTest=RegExp.prototype.test,trim=String.prototype.trim,encoder=new TextEncoder(),tokenPattern=/^[A-Za-z0-9_-]{43}$/;
@@ -114,7 +140,7 @@
  function mergeBatch(batch,items,limit){for(const item of items){if(batch.items.size>=limit&&!batch.items.has(item.hrefId))continue;const bytes=new TextEncoder().encode(JSON.stringify(item)).length,prior=batch.sizes.get(item.hrefId)??0;if(batch.bytes-prior+bytes>8*1024*1024-4096){batch.limited=true;break;}batch.items.set(item.hrefId,item);batch.sizes.set(item.hrefId,bytes);batch.bytes+=bytes-prior;}return batch;}
  const canPair=info=>['raw','js','dom'].includes(info?.sandboxMode);
  // CommonJS is for local synthetic tests only; no runtime globals/export API.
- if(typeof module==='object'&&module.exports){module.exports={readSnapshot:(...args)=>readSnapshot(...args).payload,readPage:readSnapshot,canPair,newBatch,mergeBatch,douyinFields:DOUYIN_BRIDGE_FIELDS,pruneDouyin:pruneDouyinForBridge};return;}
+ if(typeof module==='object'&&module.exports){module.exports={scriptVersion:SCRIPT_VERSION,restrictedVideo,restrictedMedia,readSnapshot:(...args)=>readSnapshot(...args).payload,readPage:readSnapshot,canPair,newBatch,mergeBatch,douyinFields:DOUYIN_BRIDGE_FIELDS,pruneDouyin:pruneDouyinForBridge};return;}
  if(typeof GM_info==='undefined'||!canPair(GM_info)){
   if(typeof GM_registerMenuCommand==='function')GM_registerMenuCommand('桥接不可用：未识别脚本运行环境',()=>alert('未识别脚本运行环境，未读取配对信息。请确认脚本已正确安装。'));return;
  }
@@ -132,11 +158,33 @@
  function showError(error){status.textContent=({profile_required:'请打开一个抖音用户主页。',choose_kind:'请先确认列表类型。',visible_panel:'没有找到当前列表，请手动打开喜欢、收藏、收藏夹或作品列表。',folder_empty:'收藏夹里没有找到可读取的作品，请确认右侧已显示该收藏夹的作品后重新读取。',scroll_container:'未找到列表滚动容器，请手动滚动后重新读取。',limit:'条数应为1–1000。',page_changed:'页面或标签已变化，已清空本批，请重新读取。',too_large:'本批超过8 MiB，请减小条数分批发送。',reader_timeout:'页面读取超时，请确认当前页面可见；没有发送。'}[error?.message]??'操作未完成，请检查管理器总开关、桥接端口和配对信息。');}
  function read(action){if(GM_info.sandboxMode!=='dom')return Promise.resolve(readSnapshot(document,location,count(),kind.value,action,DOUYIN_BRIDGE_FIELDS,pruneDouyinForBridge,[...sent]));return new Promise((resolve,reject)=>{const nonce=crypto.randomUUID();let node;const timer=setTimeout(()=>finish(new Error('reader_timeout')),3000);function finish(error,value){clearTimeout(timer);window.removeEventListener('message',receive);node?.remove();error?reject(error):resolve(value);}function receive(event){if(event.source!==window||event.origin!==location.origin||event.data?.type!=='umh-bridge-snapshot'||event.data.nonce!==nonce)return;const value=event.data;if(value.error)return finish(new Error(value.error));try{if(byteLength(json(value.snapshot))>8*1024*1024)return finish(new Error('too_large'));finish(null,value.snapshot);}catch{finish(new Error('reader_timeout'));}}window.addEventListener('message',receive);try{node=GM_addElement('script',{textContent:`(()=>{try{const snapshot=(${readSnapshot.toString()})(document,location,${count()},${json(kind.value)},${json(action)},${json(DOUYIN_BRIDGE_FIELDS)},${pruneDouyinForBridge.toString()},${json([...sent])});window.postMessage({type:'umh-bridge-snapshot',nonce:${json(nonce)},snapshot},location.origin);}catch(e){window.postMessage({type:'umh-bridge-snapshot',nonce:${json(nonce)},error:['profile_required','choose_kind','visible_panel','folder_empty','scroll_container'].includes(e.message)?e.message:'reader_timeout'},location.origin);}})();`});if(!node)finish(new Error('reader_timeout'));}catch(e){finish(e);}});}
  async function collect(action){const snapshot=await read(action);if(pageKey&&pageKey!==snapshot.pageKey){batch=newBatch();cached=batch.items;sent.clear();pageKey=snapshot.pageKey;throw new Error('page_changed');}pageKey=snapshot.pageKey;kind.value=snapshot.payload.listKind;mergeBatch(batch,snapshot.payload.items,count());if(snapshot.limitedBySize)batch.limited=true;status.textContent=`${snapshot.payload.listKind==='saved_folder'?'收藏夹「'+(snapshot.payload.folder?.title??'未识别名称')+'」':names[kind.value]} · 已识别 ${cached.size} 条（本批上限 ${count()}）`+([...cached.values()].some(x=>x.oversized)?` · 已跳过 ${[...cached.values()].filter(x=>x.oversized).length} 个过大作品（发送占位，不用后续作品顶替）`:'')+(batch.limited?' · 本批数据达到上限，请先发送或清空后分批':'');return snapshot;}
+ function gm(options){return new Promise((resolve,reject)=>sendRequest({...options,onload:resolve,onerror:()=>reject(new Error('send')),ontimeout:()=>reject(new Error('send'))}));}
+ async function sha256Hex(text){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');}
+ // Friend-only / follower-only videos: fetched here with this Edge session, then handed to the manager in chunks.
+ async function sendRestricted(items,token,port){
+  const works=items.flatMap(x=>x.aweme?restrictedMedia(x.aweme).map(url=>({id:x.hrefId,url})):[]);if(!works.length)return;
+  const base=status.textContent;let done=0,failed=0;
+  for(const [i,work] of works.entries()){
+   status.textContent=base+' · 受限视频（仅朋友或粉丝可见的视频、实况图里的短视频）：正在传送 '+(i+1)+'/'+works.length+'…';
+   try{
+    const got=await gm({method:'GET',url:work.url,responseType:'arraybuffer',headers:{Referer:'https://www.douyin.com/'},timeout:600000});
+    const bytes=got.response,size=typeof bytes?.byteLength==='number'?bytes.byteLength:0;if(![200,206].includes(got.status)||size<1||size>RESTRICTED_MAX_BYTES)throw new Error('fetch');
+    const hash=await sha256Hex(work.url);
+    for(let offset=0;offset<size;offset+=UPLOAD_CHUNK){
+     const sent=await gm({method:'POST',url:'http://localhost:'+port+'/bridge/v1/douyin/media',headers:{'Content-Type':'application/octet-stream','X-UMH-Bridge-Token':token,'X-UMH-Work':work.id,'X-UMH-Url-Hash':hash,'X-UMH-Offset':String(offset),'X-UMH-Total':String(size)},anonymous:true,data:new Blob([bytes.slice(offset,Math.min(size,offset+UPLOAD_CHUNK))]),timeout:60000});
+     let result;try{result=JSON.parse(sent.responseText);}catch{throw new Error('send');}if(sent.status!==200||result.accepted!==true)throw new Error('send');
+    }
+    done++;
+   }catch{failed++;}
+  }
+  status.textContent=base+' · 受限视频已传送 '+done+' 条'+(failed?'，'+failed+' 条没取到（可刷新页面后重新发送再试）':'')+'。';
+ }
  function control(label,action){const b=document.createElement('button');b.textContent=label;b.style.cssText='padding:8px;margin:5px 5px 0 0';b.onclick=async event=>{if(!event.isTrusted||busy)return;busy=true;try{await action();}catch(e){showError(e);}finally{busy=false;}};shadow.append(b);return b;}
  async function configure(){const port=prompt('管理器设置中显示的桥接端口（默认47631）',String(getValue('port',47631)));if(port===null)return;const parsed=Number(port);if(!Number.isInteger(parsed)||parsed<1024||parsed>65535)throw new Error('port');const input=prompt('粘贴配对令牌。同页脚本可能取得令牌；只在你信任的抖音页面使用。','');if(input===null)return;const token=trimToken(input);if(!validToken(token))throw new Error('token');setValue('port',parsed);setValue('token',token);status.textContent='配对信息已保存。';}
  GM_registerMenuCommand('配置统一媒体管理器桥接',()=>configure().catch(showError));control('配置配对',configure);control('读取当前页',()=>collect());
- control('继续加载',async()=>{let stalled=0,snapshot=await collect();for(let round=0;round<50&&cached.size<count()&&stalled<3&&!snapshot.end&&!batch.limited;round++){const before=cached.size;await collect('scroll');await new Promise(r=>setTimeout(r,1200));snapshot=await collect();stalled=cached.size===before?stalled+1:0;}status.textContent+= ' · 加载已停止';});
- control('发送',async()=>{const snapshot=await collect();const payload={...snapshot.payload,items:[...cached.values()].slice(0,count())};if(!payload.items.length){status.textContent='没有可发送的作品，请先加载列表。';return;}const data=json(payload);if(byteLength(data)>8*1024*1024)throw new Error('too_large');const token=getValue('token',''),port=getValue('port',47631);if(!validToken(token)||!Number.isInteger(port)||port<1024||port>65535){status.textContent='请先配置配对信息。';return;}await new Promise((resolve,reject)=>sendRequest({method:'POST',url:`http://localhost:${port}/bridge/v1/douyin/items`,headers:{'Content-Type':'application/json','X-UMH-Bridge-Token':token},anonymous:true,data,timeout:60000,onload:response=>{let result;try{result=JSON.parse(response.responseText);}catch{reject(new Error('send'));return;}if(response.status===200&&result.accepted===true&&Number.isInteger(result.itemCount)){for(const item of payload.items)sent.add(item.hrefId);batch=newBatch();cached=batch.items;status.textContent=`已导入 ${result.itemCount} 条（本页已发送共 ${sent.size} 条），请回管理器勾选下载。还有更多时，点“继续加载”再发送，已发过的会自动跳过。`;resolve();}else{status.textContent=({bad_token:'配对令牌已失效，请重新配置。',origin_rejected:'请求带Origin，已拒绝；请检查扩展请求方式，不要关闭管理器校验。',too_large:'本批过大，请减小上限。',busy:'管理器正在处理导入，请稍后手动发送。',disabled:'请开启管理器总开关和Edge桥接。',invalid_payload:'本批格式未通过检查，未自动重试。'}[result.code]??'导入未完成，请回管理器检查。');resolve();}},onerror:()=>reject(new Error('send')),ontimeout:()=>reject(new Error('send'))}));});
+ // Douyin can take several seconds per page on long lists: stop only after about 15 s with nothing new.
+ control('继续加载',async()=>{let stalled=0,snapshot=await collect();for(let round=0;round<2000&&cached.size<count()&&stalled<LOAD_PATIENCE&&!snapshot.end&&!batch.limited;round++){const before=cached.size;await collect('scroll');await new Promise(r=>setTimeout(r,1200));snapshot=await collect();stalled=cached.size===before?stalled+1:0;}status.textContent+=snapshot.end?' · 已到底':cached.size>=count()||batch.limited?' · 已到本批上限':' · 抖音暂时没有返回更多，可稍后再点“继续加载”';});
+ control('发送',async()=>{const snapshot=await collect();const payload={...snapshot.payload,scriptVersion:SCRIPT_VERSION,items:[...cached.values()].slice(0,count())};if(!payload.items.length){status.textContent='没有可发送的作品，请先加载列表。';return;}const data=json(payload);if(byteLength(data)>8*1024*1024)throw new Error('too_large');const token=getValue('token',''),port=getValue('port',47631);if(!validToken(token)||!Number.isInteger(port)||port<1024||port>65535){status.textContent='请先配置配对信息。';return;}const accepted=await new Promise((resolve,reject)=>sendRequest({method:'POST',url:`http://localhost:${port}/bridge/v1/douyin/items`,headers:{'Content-Type':'application/json','X-UMH-Bridge-Token':token},anonymous:true,data,timeout:60000,onload:response=>{let result;try{result=JSON.parse(response.responseText);}catch{reject(new Error('send'));return;}if(response.status===200&&result.accepted===true&&Number.isInteger(result.itemCount)){for(const item of payload.items)sent.add(item.hrefId);batch=newBatch();cached=batch.items;status.textContent=`已导入 ${result.itemCount} 条（本页已发送共 ${sent.size} 条），请回管理器勾选下载。还有更多时，点“继续加载”再发送，已发过的会自动跳过。`;resolve(true);}else{status.textContent=({bad_token:'配对令牌已失效，请重新配置。',origin_rejected:'请求带Origin，已拒绝；请检查扩展请求方式，不要关闭管理器校验。',too_large:'本批过大，请减小上限。',busy:'管理器正在处理导入，请稍后手动发送。',disabled:'请开启管理器总开关和Edge桥接。',invalid_payload:'本批格式未通过检查，未自动重试。'}[result.code]??'导入未完成，请回管理器检查。');resolve(false);}},onerror:()=>reject(new Error('send')),ontimeout:()=>reject(new Error('send'))}));if(accepted)await sendRestricted(payload.items,token,port);});
  control('清空本批',async()=>{batch=newBatch();cached=batch.items;pageKey=null;status.textContent='本批已清空。';});control('关闭面板',async()=>shell.style.display='none');button.onclick=()=>{shell.style.display=shell.style.display==='none'?'block':'none';};
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',createUi,{once:true});else createUi();

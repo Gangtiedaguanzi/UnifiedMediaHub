@@ -686,7 +686,7 @@
           <Button Grid.Column="3" Content="复制" Click="BridgeCopy_Click"/>
           <Button Grid.Column="4" Content="重新生成" Click="BridgeRegenerate_Click" Margin="0"/>
          </Grid>
-         <WrapPanel Margin="0,14,0,0"><Button Content="安装说明" Tag="{StaticResource IcoInfo}" Click="BridgeInstructions_Click" Style="{StaticResource Soft}"/><Button x:Name="BridgeNextStep" Content="下一步" Click="BridgeNext_Click" Visibility="Collapsed"/></WrapPanel>
+         <WrapPanel Margin="0,14,0,0"><Button x:Name="BridgeInstallButton" Content="安装或更新脚本" Tag="{StaticResource IcoDownload}" Click="BridgeInstallScript_Click" Style="{StaticResource Soft}" ToolTip="在 Edge 打开本程序自带的桥接脚本，Tampermonkey 会提示安装或更新"/><Button Content="安装说明" Tag="{StaticResource IcoInfo}" Click="BridgeInstructions_Click" Style="{StaticResource Soft}"/><Button x:Name="BridgeNextStep" Content="下一步" Click="BridgeNext_Click" Visibility="Collapsed"/></WrapPanel>
          <TextBlock x:Name="BridgeInstallStep" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
         </StackPanel>
        </Border>

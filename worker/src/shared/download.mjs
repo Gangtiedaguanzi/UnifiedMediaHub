@@ -110,11 +110,15 @@ export async function tryReuseAsset({root,category='',folder='',item,asset,signa
 
 export const IDLE_TIMEOUT_MS=30000;
 export const RETRY_DELAY_MS=2000;
+// Used only while another CDN line is left: a transfer that runs under 256 KiB/s for a 12 s stretch and would
+// need more than another minute at that pace gives way to the next line. A small file on a slow line just finishes.
+// While another line is left, 12 s without data also ends this line, and it is not retried.
+export const SLOW_LINE={afterMs:12000,bytesPerSecond:256*1024,remainingMs:60000,idleMs:12000};
 export async function downloadAsset(input){
  for(let retry=0;;retry++){
   input.signal?.throwIfAborted();
   try{return await downloadAttempt({...input,attempt:(input.attempt??1)+retry});}
-  catch(error){const serverError=error.httpStatus>=500&&error.httpStatus<=599;if(input.signal?.aborted||(!serverError&&error.message!=='idle_timeout')||retry>=1)throw error;if(serverError)await (input.retryDelay??((ms,signal)=>delay(ms,undefined,{signal})))(RETRY_DELAY_MS,input.signal);}
+  catch(error){const serverError=error.httpStatus>=500&&error.httpStatus<=599;if(input.signal?.aborted||(!serverError&&error.message!=='idle_timeout')||retry>=1||input.slowGuard)throw error;if(serverError)await (input.retryDelay??((ms,signal)=>delay(ms,undefined,{signal})))(RETRY_DELAY_MS,input.signal);}
  }
 }
 async function downloadAttempt({
@@ -127,7 +131,7 @@ async function downloadAttempt({
   fetchImpl = fetch, openFile = open, link = fsLink, allowedUrl,
   signal,
   onProgress = async () => {},
-  requestHeaders,diagnostics,attempt=1,idleTimeoutMs=IDLE_TIMEOUT_MS,
+  requestHeaders,diagnostics,attempt=1,idleTimeoutMs=IDLE_TIMEOUT_MS,slowGuard,
 }) {
   signal?.throwIfAborted();
   const reused=await tryReuseAsset({root,category,folder,item,asset,signal,link});
@@ -142,6 +146,7 @@ async function downloadAttempt({
   await rejectLinks(filePath);
   const part = filePath + "." + randomUUID() + ".part";
   let handle, response, owned, created = false,currentHost;
+  if(Number.isFinite(slowGuard?.idleMs)&&slowGuard.idleMs>0)idleTimeoutMs=Math.min(idleTimeoutMs,slowGuard.idleMs);
   if(!Number.isFinite(idleTimeoutMs)||idleTimeoutMs<=0)throw new Error('invalid_idle_timeout');
   const idleAbort=new AbortController(),networkSignal=signal?AbortSignal.any([signal,idleAbort.signal]):idleAbort.signal;
   const waitForData=async work=>{let timer;try{return await Promise.race([work(),new Promise((_,reject)=>{timer=setTimeout(()=>{const error=new Error('idle_timeout');idleAbort.abort(error);reject(error);},idleTimeoutMs);})]);}finally{clearTimeout(timer);}};
@@ -188,6 +193,9 @@ async function downloadAttempt({
     let bytes = 0,
       first = Buffer.alloc(0),
       lastProgress = 0;
+    // Measured over successive windows, not since the start: some lines send a fast burst and then crawl.
+    const total=Number.isSafeInteger(sizeHeader)&&sizeHeader>0?sizeHeader:Infinity;let windowAt=Date.now(),windowBytes=0;
+    const tooSlow=()=>{if(!slowGuard)return false;const now=Date.now();if(now-windowAt<slowGuard.afterMs)return false;const rate=(bytes-windowBytes)*1000/(now-windowAt);windowAt=now;windowBytes=bytes;return rate<slowGuard.bytesPerSecond&&(total-bytes)*1000/Math.max(rate,1)>slowGuard.remainingMs;};
     const iterator=response.body[Symbol.asyncIterator]();
     try{for (;;) {
       const next=await waitForData(()=>iterator.next());if(next.done)break;const chunk=next.value;
@@ -201,6 +209,7 @@ async function downloadAttempt({
       await handle.writeFile(chunk);
       hash.update(chunk);
       bytes += chunk.length;
+      if(tooSlow())throw new Error('slow_transfer');
       if (Date.now() - lastProgress > 500) {
         lastProgress = Date.now();
         await onProgress(bytes);

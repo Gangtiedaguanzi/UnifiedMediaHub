@@ -28,6 +28,15 @@ public sealed class MediaAsset
     public long? ExpectedBytes { get; set; }
     public int? Width { get; set; }
     public int? Height { get; set; }
+    // Other CDN lines for the same file (Douyin videos); the worker moves on to them when the first crawls or refuses.
+    public List<string>? Alternates { get; set; }
+    public const int MaxAlternates = 2;
+    public static List<string>? CleanAlternates(IEnumerable<string?>? urls)
+    {
+        var kept = urls?.Where(u => u is { Length: > 0 and <= 8192 } && Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo))
+            .Select(u => u!).Distinct().Take(MaxAlternates).ToList();
+        return kept is { Count: > 0 } ? kept : null;
+    }
 }
 
 public sealed class ContentItem

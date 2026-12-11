@@ -10,6 +10,10 @@ public static class UserText
     public static string Platform(string? value)=>value switch {"x"=>"X", "telegram"=>"Telegram", "douyin"=>"抖音", "xiaohongshu"=>"小红书",_=>"未知平台"};
     public static string Kind(string? value)=>value switch {"bridge"=>"Edge 桥接导入", "single"=>"单条作品", "profile"=>"作者作品", "saved"=>"全部收藏", "saved_folders"=>"收藏夹目录", "saved_folder"=>"收藏夹 / 专辑", "liked"=>"我的喜欢", "chat"=>"聊天 / 频道", "topic"=>"话题", "collection"=>"合集",_=>"来源"};
     public static string Status(string? value)=>value switch {"ready"=>"待开始", "scanning"=>"进行中", "downloading"=>"下载中", "paused"=>"已暂停", "needs_action"=>"需要处理", "completed"=>"已完成", "failed"=>"有失败", _=>"已中断"};
+    public static string BridgeImported(int batch,int total,bool joined,bool scriptOutdated)=>
+        (joined?$"已把 Edge 发来的 {batch} 条加到同一个清单，现在共 {total} 条。":$"已收到 Edge 发来的 {batch} 条。")
+        +(!joined&&batch>=1000&&!scriptOutdated?"一次最多发 1000 条；还有更多时，在 Edge 面板点“继续加载”再点“发送”，会接着加到这个清单。":"")
+        +(scriptOutdated?"Edge 里的桥接脚本是旧版，接着发送会重复发同一批：请到“设置 → 抖音 Edge 桥接”点“安装或更新脚本”。":"");
     public static string DownloadProgress(int done,int total)=>$"正在下载：已完成 {Math.Min(done,total)} / {total} 条。大文件是一批一批存的，数字会隔一会儿跳一次；可随时暂停，已完成的会保留。";
     public static string RateLimited(int seconds,DateTimeOffset now)
     {
@@ -21,6 +25,7 @@ public static class UserText
     {
         "download_root_unavailable"=>"保存位置现在不可用：所在磁盘没有连接，或者盘符变了。",
         "bridge_snapshot"=>"已收到 Edge 发来的这一批作品。",
+        "bridge_restricted_media"=>"有仅朋友或粉丝可见的视频或实况图短视频，下载器不能直接取，要由 Edge 用你的登录状态传过来：在 Edge 打开作者主页，用桥接面板重新发送，等面板显示“受限视频已传送”后再点下载。已完成的文件会保留。",
         "bridge_refresh_required"=>"请在 Edge 打开原页面，用桥接脚本重新发送这些作品；已完成文件保留。",
         "bridge_account_mismatch"=>"Edge 提供的账号与管理器绑定账号不一致，请在清单上明确确认后再下载。",
         "auth_required"=>"需要登录或重新确认账号。请到“账号”页处理后手动继续。",
@@ -56,5 +61,5 @@ public static class UserText
         "owned_temp_unconfirmed" or "owned_temp_limit"=>"有尚未确认归属的临时记录，已保留文件并停止操作。请检查程序私有目录 owned-temps 中的记录；不要直接删除媒体文件。",
         _=>"操作未能完成。请检查链接、登录、目录权限和磁盘空间后手动重试。"
     };
-    public static string? SafeCode(string? code)=>code is "bridge_snapshot" or "bridge_refresh_required" or "bridge_account_mismatch" or "qr_expired" or "auth_required" or "identity_unverified" or "folder_unverified" or "folder_members_unavailable" or "challenge" or "rate_limited" or "work_unavailable" or "embedded_unsupported" or "sensitive_content" or "work_unresolved" or "media_unsupported" or "download_root_unavailable" or "media_forbidden" or "input_required" or "engine_limit" or "source_tab_required" or "manual_wait_timeout" or "file_conflict" or "transfer_failed" or "owned_temp_unconfirmed" or "owned_temp_limit" or "disk_full" or "browser_closed" or "source_changed" or "item_limit" or "scan_boundary" or "history_unproven" or "network_error" or "delivery_unsupported" or "resend_unavailable" or "cancelled" or "operation_failed" ? code : null;
+    public static string? SafeCode(string? code)=>code is "bridge_snapshot" or "bridge_refresh_required" or "bridge_restricted_media" or "bridge_account_mismatch" or "qr_expired" or "auth_required" or "identity_unverified" or "folder_unverified" or "folder_members_unavailable" or "challenge" or "rate_limited" or "work_unavailable" or "embedded_unsupported" or "sensitive_content" or "work_unresolved" or "media_unsupported" or "download_root_unavailable" or "media_forbidden" or "input_required" or "engine_limit" or "source_tab_required" or "manual_wait_timeout" or "file_conflict" or "transfer_failed" or "owned_temp_unconfirmed" or "owned_temp_limit" or "disk_full" or "browser_closed" or "source_changed" or "item_limit" or "scan_boundary" or "history_unproven" or "network_error" or "delivery_unsupported" or "resend_unavailable" or "cancelled" or "operation_failed" ? code : null;
 }

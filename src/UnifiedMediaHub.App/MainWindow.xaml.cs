@@ -345,7 +345,7 @@ public partial class MainWindow : Window
             var key=string.Join('\u001f',job.Id,job.Status,job.ReasonCode,job.Message,services.Hub.AwaitingInput,services.Hub.ActiveJobId==job.Id);
             if(key!=statusKey){statusKey=key;
             if(!string.IsNullOrEmpty(job.Message))StatusLine.Text=job.Source is {Platform:"x",Label:"手动登录"}&&job.ReasonCode=="auth_required"?UserText.LoginAction(job.Source,job.ReasonCode,services.Hub.ActiveJobId==job.Id&&services.Hub.AwaitingInput):UserText.JobMessage(job.Message);
-            if(job.Status=="needs_action" && !services.Hub.AwaitingInput)StatusLine.Text=((job.Source.Kind=="bridge"&&job.ReasonCode=="bridge_refresh_required"||job.ReasonCode is "rate_limited" or "download_root_unavailable")&&!string.IsNullOrEmpty(job.Message)?UserText.JobMessage(job.Message):UserText.LoginAction(job.Source,job.ReasonCode,false));
+            if(job.Status=="needs_action" && !services.Hub.AwaitingInput)StatusLine.Text=((job.Source.Kind=="bridge"&&job.ReasonCode is "bridge_refresh_required" or "bridge_restricted_media"||job.ReasonCode is "rate_limited" or "download_root_unavailable")&&!string.IsNullOrEmpty(job.Message)?UserText.JobMessage(job.Message):UserText.LoginAction(job.Source,job.ReasonCode,false));
             }
         }
         EmptyState.Visibility=Rows.Count==0?Visibility.Visible:Visibility.Collapsed;RefreshSelection();RefreshAccount();

@@ -41,6 +41,7 @@ public sealed class HubCoordinator : IAsyncDisposable
         reason=StorageWarning??op.ReasonCode??reason;
         var message=reason==null?"已完成。":reason==op.ReasonCode&&op.Detail!=null?op.Detail:UserText.Error(reason);
         if(reason=="bridge_refresh_required"&&op.BridgeSkippedCount>0)message=$"已跳过 {op.BridgeSkippedCount} 个未解析作品。"+message;
+        if(reason=="bridge_restricted_media"&&op.RestrictedSkippedCount+op.BridgeSkippedCount>0)message=$"已跳过 {op.RestrictedSkippedCount+op.BridgeSkippedCount} 个作品。"+message;
         if(reason=="media_unsupported"&&op.UnsupportedSkippedCount>0)message=$"已跳过 {op.UnsupportedSkippedCount} 条不支持的消息。"+message;
         try{repository.UpdateJob(op.JobId,status,message,reasonCode:reason,clearReason:reason==null);}
         catch(Exception error)when(StorageFailure.IsFull(error)){ReportStorageFailure();}
@@ -231,7 +232,7 @@ public sealed class HubCoordinator : IAsyncDisposable
                         if(allowed!=null && !allowed.ContainsKey(evt.Item.Key)) throw new InvalidDataException("Unselected item.");
                         // Reuse proof is issued by BuildBatches after hashing a
                         // receipt, never trusted from worker/platform item data.
-                        foreach(var asset in evt.Item.Media){asset.ReuseFrom=null;asset.ReuseSha256=null;asset.ReuseBytes=null;}
+                        foreach(var asset in evt.Item.Media){asset.ReuseFrom=null;asset.ReuseSha256=null;asset.ReuseBytes=null;asset.Alternates=MediaAsset.CleanAlternates(asset.Alternates);}
                         repository.UpsertItems(job.Id,[evt.Item]);
                         if(CanProjectScan(op,evt)&&op.CommittedKeys.Add(evt.Item.Key))
                         {
@@ -300,7 +301,13 @@ public sealed class HubCoordinator : IAsyncDisposable
             },ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested(); if(complete==null) throw new InvalidDataException("No protocol completion.");
             if(op.Kind is "scan" or "listFolders" or "listChats" or "importBridge") repository.UpdateJob(job.Id,"scanning",op.ReasonCode==null?null:UserText.Error(op.ReasonCode),completeness:complete.Completeness,reasonCode:op.ReasonCode);
-            if(complete.Status=="needs_action") { FinishState(op,"needs_action","input_required"); return; }
+            if(complete.Status=="needs_action")
+            {
+                // Works still waiting for their copy from Edge are skipped in this batch; later batches go on and the end says how many.
+                if(op.Kind=="download"&&job.Source.Kind=="bridge"&&op.ReasonCode=="bridge_restricted_media"&&allowed!=null)
+                {op.RestrictedSkippedCount+=allowed.Values.Count(i=>!i.Media.All(m=>received.Contains((i.Key,m.Index))));if(toDownload>0)ShowProgress();continue;}
+                FinishState(op,"needs_action","input_required"); return;
+            }
             if(complete.Status=="paused") throw new OperationCanceledException(); failed |= complete.Status=="failed";
             if(allowed!=null)
                 foreach(var item in allowed.Values)
@@ -314,6 +321,7 @@ public sealed class HubCoordinator : IAsyncDisposable
         }
         ct.ThrowIfCancellationRequested();
         if(!failed&&op.Kind=="importBridge"&&job.Source.Bridge is {ConfirmationRequired:true,Confirmed:false}){op.ReasonCode="bridge_account_mismatch";FinishState(op,"needs_action");return;}
+        if(op.RestrictedSkippedCount>0){op.ReasonCode="bridge_restricted_media";FinishState(op,"needs_action");return;}
         if(op.BridgeSkippedCount>0){op.ReasonCode="bridge_refresh_required";FinishState(op,"needs_action");return;}
         if(!failed&&op.UnsupportedSkippedCount>0){op.ReasonCode="media_unsupported";FinishState(op,"completed");return;}
         FinishState(op,failed?"failed":"completed",failed?"transfer_failed":null);
@@ -494,6 +502,7 @@ public sealed class HubCoordinator : IAsyncDisposable
     sealed class Operation(string jobId,string platform,string kind)
     {
         public int BridgeSkippedCount {get;set;}
+        public int RestrictedSkippedCount {get;set;}
         public int UnsupportedSkippedCount {get;set;}
         // A specific user-facing message for ReasonCode (e.g. the wait time or the missing location).
         public string? Detail {get;set;}

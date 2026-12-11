@@ -4,7 +4,7 @@ import {withLoginPage} from './login-lifecycle.mjs';
 import { openBrowser, currentIdentity, barrier, prepareSourceTab, tabSnapshot } from "./browser.mjs";
 import { bounded } from './source-observation.mjs';
 import { scanPage, sourceIdentity } from "./scanner.mjs";
-import { downloadAsset } from "./download.mjs";
+import { downloadAsset, SLOW_LINE } from "./download.mjs";
 import { applyMediaSelection } from "./selection.mjs";
 import { resolveSource, ActionRequired } from "./source-resolution.mjs";
 import {listDouyinFolders} from './saved-folders.mjs';
@@ -12,8 +12,13 @@ import {listXhsFolders} from './xhs-saved-folders.mjs';
 import {scanXhsFolderMembers} from './xhs-folder-members.mjs';
 import {sessionFingerprint} from './session-fingerprint.mjs';
 import {safeBridgeMedia} from './bridge-import.mjs';
+import {isRestricted,findStaged,stagedFetch,removeStaged} from './bridge-media.mjs';
 import {ordinaryLogin} from './ordinary-login.mjs';
 
+const hostOf=u=>{try{return new URL(u).hostname;}catch{return '';}};
+const PROVEN_BYTES=1024*1024;
+// Errors after which another CDN line may still deliver the same file.
+const lineFailed=e=>e?.message==='slow_transfer'||[403,404,410].includes(e?.httpStatus)||e?.httpStatus>=500&&e?.httpStatus<=599||['idle_timeout','not_media','invalid_media','size_mismatch','invalid_redirect','fetch failed'].includes(e?.message);
 const privateList = (source) => ["saved", "liked"].includes(source?.kind);
 const needsIdentity = (source) => !!source?.accountId || privateList(source);
 
@@ -209,6 +214,8 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
     if (!selected.length)
       return { status: "completed", completeness: "unknown" };
     const unresolved=bridge?new Set(selected.filter(item=>!item.mediaResolved||!item.media?.length)):new Set();
+    // Friend-only or follower-only videos whose copy from Edge has not arrived yet: skipped, the rest continue.
+    const restricted=new Set();
     let browser,
       page,
       failed = false,
@@ -277,7 +284,7 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
       await ctx.emit("item", { item: resultItem });
       return resultItem;
     }
-    async function transfer(item, asset,attempt=1) {
+    async function transfer(item, asset,attempt=1,staged=null) {
       if(!requestHeaders){
         await ensureBrowser();
         // BrowserContext owns this dedicated page. Version is read from its
@@ -287,22 +294,46 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
         requestHeaders={referer:platform==='douyin'?'https://www.douyin.com/':'https://www.xiaohongshu.com/','user-agent':userAgent};
       }
       await checkBound();
-      return transferAsset({
-        root: ctx.request.paths.downloadRoot,
-        category: ctx.request.paths.category,
-        folder: ctx.request.paths.folder,
-        dataRoot: ctx.request.paths.dataRoot,
-        item,
-        asset,
-        signal: ctx.signal,
-        cookies: browser ? await browser.cookies() : [],
-        ...(bridge?{allowedUrl:safeBridgeMedia}:{}),
-        requestHeaders,diagnostics:ctx.diagnostics,attempt,
-        onProgress: (bytes) => {
-          ctx.signal.throwIfAborted();
-          return ctx.emit("progress", { phase: "download", bytes });
-        },
-      });
+      const cookies=browser ? await browser.cookies() : [];
+      const lines=staged?[asset.url]:lineOrder(asset);
+      for(let i=0;;i++){
+        const last=i>=lines.length-1,host=hostOf(lines[i]),started=Date.now();
+        try{
+          const receipt=await transferAsset({
+            root: ctx.request.paths.downloadRoot,
+            category: ctx.request.paths.category,
+            folder: ctx.request.paths.folder,
+            dataRoot: ctx.request.paths.dataRoot,
+            item,
+            asset:lines[i]===asset.url?asset:{...asset,url:lines[i]},
+            signal: ctx.signal,
+            cookies,
+            ...(bridge?{allowedUrl:safeBridgeMedia}:{}),
+            ...(staged?{fetchImpl:stagedFetch(staged)}:{}),
+            ...(last?{}:{slowGuard:SLOW_LINE}),
+            requestHeaders,diagnostics:ctx.diagnostics,attempt,
+            onProgress: (bytes) => {
+              ctx.signal.throwIfAborted();
+              return ctx.emit("progress", { phase: "download", bytes });
+            },
+          });
+          // A sizeable file that came quickly proves its line; later videos on that line try it first.
+          if(!staged&&!asset.reuseFrom&&receipt?.bytes>=PROVEN_BYTES&&receipt.bytes*1000/Math.max(Date.now()-started,1)>=SLOW_LINE.bytesPerSecond){fastHosts.add(host);slowHosts.delete(host);}
+          return receipt;
+        }catch(error){
+          if(ctx.signal.aborted||last||!lineFailed(error))throw error;
+          if(['slow_transfer','idle_timeout'].includes(error.message)){slowHosts.add(host);fastHosts.delete(host);}
+        }
+      }
+    }
+    // Douyin puts each video on two or three CDN lines. A line that crawls (some reach this machine at a
+    // few KB/s) or refuses gives way to the next. For the rest of the run a proven fast line goes first
+    // and a slow one last.
+    const slowHosts=new Set(),fastHosts=new Set();
+    function lineOrder(asset){
+      const all=[asset.url,...(Array.isArray(asset.alternates)?asset.alternates:[])].filter((u,i,list)=>typeof u==='string'&&u&&list.indexOf(u)===i&&(i===0||!bridge||safeBridgeMedia(u)&&!isRestricted(u)));
+      const rank=u=>fastHosts.has(hostOf(u))?0:slowHosts.has(hostOf(u))?2:1;
+      return all.map((u,i)=>({u,i})).sort((a,b)=>rank(a.u)-rank(b.u)||a.i-b.i).map(x=>x.u);
     }
     try {
       // Check the entire explicit selection before the first transfer.
@@ -355,6 +386,7 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
         if (item.platform !== platform) throw new Error("wrong_platform");
         if(unresolved.has(item))continue;
         if(bridge&&(!item.mediaResolved||!item.media?.length||item.media.some(a=>!safeBridgeMedia(a.url))))throw new ActionRequired('bridge_refresh_required','请在 Edge 打开原页面，用桥接脚本重新发送这些作品。');
+        if(bridge){const missing=[];for(const asset of item.media)if(isRestricted(asset.url)&&!await findStaged(ctx.request.paths?.dataRoot,item.contentId,asset.url))missing.push(asset.index);if(missing.length){restricted.add(item);continue;}}
         if(folderDownload)item={...item,sourceUrl:members.get(item.contentId).sourceUrl};
         if (
           folderDownload ||
@@ -369,8 +401,10 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
           let asset = item.media.find((asset) => asset.index === index);
           try {
             let receipt;
+            const staged=bridge&&isRestricted(asset.url)?await findStaged(ctx.request.paths?.dataRoot,item.contentId,asset.url):null;
             try {
-              receipt = await transfer(item, asset);
+              receipt = await transfer(item, asset,1,staged);
+              await removeStaged(staged);
             } catch (error) {
               if (ctx.signal.aborted) throw error;
               if (error.httpStatus === 429)
@@ -384,6 +418,7 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
                   "The selected media requires renewed authentication.",
                 );
               if (![403, 410].includes(error.httpStatus)) throw error;
+              if(bridge&&isRestricted(asset.url)){restricted.add(item);break;}
               if(bridge)throw new ActionRequired('bridge_refresh_required','请在 Edge 打开原页面，用桥接脚本重新发送这些作品。');
               if (refreshed)
                 throw new ActionRequired(
@@ -442,6 +477,7 @@ export function browserAdapter(platform, { open = openBrowser, download: transfe
         }
       }
       if(boundAccount){await checkBound();await verifyAccount(page,source,boundAccount,ctx.signal);ctx.signal.throwIfAborted();}
+      if(restricted.size)return {...await action(ctx,new ActionRequired('bridge_restricted_media',`已跳过 ${restricted.size} 条仅朋友或粉丝可见的视频；其余勾选项已处理。`)),skippedCount:restricted.size+unresolved.size};
       if(unresolved.size)return {...await action(ctx,new ActionRequired('bridge_refresh_required',`已跳过 ${unresolved.size} 个未解析作品；其余勾选项已处理。请在 Edge 重新发送跳过的作品，已完成文件保留。`)),skippedCount:unresolved.size};
       return {
         status: failed ? "failed" : "completed",
