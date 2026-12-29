@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import {chromium} from 'playwright';
 import {browserAdapter} from '../src/shared/browser-adapter.mjs';
 const fingerprint=await import('../src/shared/session-fingerprint.mjs').catch(()=>({}));
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url)),args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file,args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
 after(async()=>{await browser?.close();});
 const token='SYNTHETIC_SESSION_A',owner='fixture_owner';
 const cookie=(platform,value=token)=>({name:platform==='douyin'?'sessionid':'web_session',value,domain:platform==='douyin'?'.douyin.com':'.xiaohongshu.com',path:'/',secure:true});

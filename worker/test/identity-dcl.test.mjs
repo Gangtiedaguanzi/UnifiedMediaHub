@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 // All page requests are fulfilled/aborted locally in a fresh nonpersistent context.
 import test from 'node:test';
@@ -6,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium,errors} from 'playwright';
 import {currentIdentity} from '../src/shared/browser.mjs';
 const home='https://www.xiaohongshu.com/explore',endpoint='https://webapi.rednote.com/api/sns/web/v2/user/me';
-const executablePath=fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url));
+const executablePath=installedForTest().file;
 
 async function observe(mode){
  const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-component-update','--no-first-run']});

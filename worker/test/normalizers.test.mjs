@@ -136,3 +136,39 @@ test('Xiaohongshu video notes resolve from the regrouped stream, preferring h264
  assert.equal(note({h264:[{masterUrl:'https://legacy.xhscdn.com/v.mp4'}]}).media[0].url,'https://legacy.xhscdn.com/v.mp4');
  assert.equal(note({EF4:[]}).mediaResolved,false);
 });
+
+test("a partial gallery may grow on refresh but cannot lose or replace known media", async () => {
+  const { applyMediaSelection } = await import("../src/shared/selection.mjs");
+  const partial = {
+    contentId: "123", mediaResolved: false,
+    media: [{ index: 1, kind: "image" }, { index: 3, kind: "video" }],
+  };
+  const refresh = (media) => ({ contentId: "123", mediaResolved: true, media });
+  const [photo, clip] = partial.media;
+  const extra = { index: 2, kind: "image" };
+  const full = refresh([photo, extra, clip]);
+  assert.deepEqual(applyMediaSelection(partial, full).media.map(m => m.index), [1, 2, 3]);
+  for (const media of [[photo], [photo, extra], [photo, { ...clip, kind: "image" }], [photo, photo, clip]]) {
+    assert.throws(() => applyMediaSelection(partial, refresh(media)), /media_selection_changed/);
+  }
+});
+
+test("a duplicate refreshed index cannot stand in for another selected file", async () => {
+  const { applyMediaSelection } = await import("../src/shared/selection.mjs");
+  const item = { contentId: "123", mediaResolved: true,
+    media: [{ index: 1, kind: "image" }, { index: 2, kind: "image" }] };
+  assert.throws(() => applyMediaSelection(item, { ...item, media: [item.media[0], item.media[0]] }),
+    /media_selection_changed/);
+});
+
+test("X partial metadata cannot lose a known photo when refreshed", async () => {
+  const { galleryItems } = await import("../src/shared/engine-media.mjs");
+  const { applyMediaSelection } = await import("../src/shared/selection.mjs");
+  const row = num => [3, "https://pbs.twimg.com/synthetic.jpg", { tweet_id: "123", num, extension: "jpg" }];
+  const partial = galleryItems(JSON.stringify([row(1), row(2), [-1, { error: "AbortExtraction" }]]));
+  const fresh = galleryItems(JSON.stringify([row(1)]));
+  assert.equal(partial.errors.length, 1);
+  const item = { ...partial.items[0], mediaResolved: false };
+  assert.deepEqual(item.media.map(m => m.index), [1, 2]);
+  assert.throws(() => applyMediaSelection(item, fresh.items[0]), /media_selection_changed/);
+});

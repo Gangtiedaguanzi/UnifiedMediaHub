@@ -1,3 +1,4 @@
+import { documentBlock, mainDocumentBlock, matchesDouyinSource, selectedDetailRequest } from './douyin-source.mjs';
 import { bounded, pause } from './source-observation.mjs';
 import { randomUUID } from "node:crypto";
 import {
@@ -10,8 +11,9 @@ import {
 } from "./browser.mjs";
 import { id, normalizeDouyin, normalizeXhs } from "./normalizers.mjs";
 import { parseLossless } from "./json.mjs";
+import {isVerifiedRednote,publicNoteSource} from './xhs-note-route.mjs';
 import { diagnosticPath } from './diagnostics.mjs';
-import { XHS_API_ORIGINS } from './browser.mjs';
+import { XHS_API_ORIGINS, xhsDocumentBlock } from './browser.mjs';
 const normalizers = { douyin: normalizeDouyin, xiaohongshu: normalizeXhs };
 // Unlike bounded(), this wait has no independent wall-clock deadline. Its
 // caller owns the automatic clock, which may pause for one finite human wait.
@@ -26,9 +28,11 @@ async function untilAborted(operation, signal) {
   }finally {signal.removeEventListener('abort',abort);}
 }
 export function scanBudget(source) {
+  // A detail page has just one target, even when the parent list has no item cap.
+  if (source?.kind === 'single') return {maxRounds:35, maxAnchors:1000};
   // 0 means "no limit" in settings: give it the full budget (10000 items). Lists that end stop early (listEndSeen).
   const explicit=Number.isSafeInteger(source?.maxItems)&&source.maxItems>0?Math.min(source.maxItems,10000):0,requested=explicit||10000;
-  return {maxRounds:Math.min(500,Math.max(35,Math.ceil(requested/10))),maxAnchors:Math.max(1000,explicit)};
+  return {maxRounds:Math.min(500,Math.max(35,Math.ceil(requested/10))),maxAnchors:source?.platform==='douyin'&&source.maxItems===0?10000:Math.max(1000,explicit)};
 }
 export function sourceIdentity(source) {
   const u = new URL(source.url);
@@ -103,7 +107,7 @@ function candidate(identity, req, page, accountId, reject=()=>null) {
     if(identity.kind==='single') {
       // Preserve the existing single-work route contract; normalizing still
       // requires the exact requested contentId. List provenance is stricter.
-      if(dy && ['www.douyin.com','www.iesdouyin.com'].includes(u.hostname) && u.pathname.includes('/aweme/detail/') && u.searchParams.get('aweme_id')===identity.work)return {type:'detail'};
+      if(dy && selectedDetailRequest(req,page,identity.work))return {type:'detail'};
       if(!dy && ['www.xiaohongshu.com','edith.xiaohongshu.com','webapi.rednote.com'].includes(u.hostname) && u.pathname.endsWith('/note/feed'))return {type:'detail'};
       return null;
     }
@@ -216,8 +220,10 @@ export async function scanPage(page, {
     return manualPending;
   };
   const allowed=identity.platform==='douyin'?['www.douyin.com','douyin.com','www.iesdouyin.com','iesdouyin.com']:['www.xiaohongshu.com','xiaohongshu.com'];
+  const douyin=identity.platform==='douyin';
   const subjectMatches=s=>{
-    try {const u=new URL(s.url),here=sourceIdentity({...source,url:s.url});return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&allowed.includes(u.hostname)&&(identity.kind==='single'?here.work===identity.work:here.subject===identity.subject&&!here.work);}catch{return false;}
+    if(douyin)return matchesDouyinSource(s?.url,identity);
+    try {const u=new URL(s.url),here=sourceIdentity({...source,url:s.url});return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&(allowed.includes(u.hostname)||isVerifiedRednote(source,u))&&(identity.kind==='single'?here.work===identity.work:here.subject===identity.subject&&!here.work);}catch{return false;}
   };
   const snapshotShape=s=>{
     let here,u;try{u=new URL(s.url);here=sourceIdentity({...source,url:s.url});}catch{}
@@ -237,8 +243,11 @@ export async function scanPage(page, {
   };
   const same=(a,b)=>a&&b&&a.documentId===b.documentId&&a.tabGeneration===b.tabGeneration&&a.url===b.url;
   const snapshot=()=>bounded(()=>tabSnapshot(page,identity.platform,identity.kind),life,3000);
+  const xhsSingle=identity.platform==='xiaohongshu'&&identity.kind==='single';
   const singleContinuation=identity.platform==='douyin'&&identity.kind==='single';
-  const currentGeneration=lease=>lease.generation===generation||singleContinuation&&!navigating&&subjectMatches(lease.snapshot)&&subjectMatches({url:page.url()});
+  // A valid URL at both endpoints cannot undo an intervening source change.
+  const currentGeneration=lease=>!fatal&&(lease.generation===generation||
+    singleContinuation&&!navigating&&subjectMatches(lease.snapshot)&&subjectMatches({url:page.url()}));
   const current=async lease=>{
     if(!active||life.aborted||navigating||!currentGeneration(lease)){lease.verdict='stale_generation';return false;}
     const now=await snapshot();
@@ -247,7 +256,9 @@ export async function scanPage(page, {
     if(!active||life.aborted||navigating||!currentGeneration(lease)){lease.verdict='stale_generation';return false;}
     if(latest&&!same(latest,now)){chain=null;terminal=false;incomplete=true;}
     latest=now;
-    const valid=ready&&belongs(now)&&(singleContinuation?subjectMatches(lease.snapshot):same(lease.snapshot,now));
+    const valid=ready&&belongs(now)&&(singleContinuation?
+      subjectMatches(lease.snapshot)&&lease.snapshot.tabGeneration===now.tabGeneration:
+      same(lease.snapshot,now));
     if(!valid){lease.verdict=!ready?'not_ready':!subjectMatches(now)?'rejected_current_subject':!belongs(now)?'not_belongs':'stale_generation';if(lease.verdict==='rejected_current_subject'&&lease.observation)lease.observation.snapshotShape=snapshotShape(now);}
     return valid;
   };
@@ -259,16 +270,44 @@ export async function scanPage(page, {
   };
   // One serial publication queue avoids duplicate/limit races. A source lease is
   // checked on BOTH sides of the separate, cancellable fresh-account gate.
-  const publish=async(raw,lease)=>{
+  const publish=async(raw,lease,domLinkKind)=>{
     if(!await current(lease)){incomplete=true;return false;}
-    const item=normalize(raw,identity.kind==='single');
+    let item=normalize(raw,identity.kind==='single');
     if(!item){incomplete=true;return true;}
     if(identity.kind==='single'&&item.contentId!==identity.work)return true;
-    if(identity.kind==='single')item.sourceUrl=source.url;
-    if(seen.has(item.key)&&(!item.mediaResolved||seen.get(item.key).mediaResolved))return true;
+    if(identity.kind==='single')item.sourceUrl=xhsSingle?publicNoteSource(source):source.url;
+    if(douyin&&listScan){
+      // A list card is a preview, never an authoritative media selection.
+      // Derive a typed route only from validated DOM links, not an API field.
+      if(!/^\d{1,32}$/.test(item.contentId)){incomplete=true;return true;}
+      if(domLinkKind==='note'||domLinkKind==='slides')item.sourceUrl='https://www.douyin.com/note/'+item.contentId;
+      item.media=[];item.mediaResolved=false;
+    }
+    const prior=seen.get(item.key);
+    if(prior&&(!item.mediaResolved||prior.mediaResolved)){
+      // An ID-only preview defaults to /video/. A later verified gallery link
+      // upgrades that same membership once, through the normal account and
+      // source gates. Keep the original title and never downgrade a note.
+      if(!douyin||!listScan||!['note','slides'].includes(domLinkKind)||
+         item.sourceUrl===prior.sourceUrl||prior.mediaResolved)return true;
+      item={...prior,sourceUrl:item.sourceUrl,title:prior.title||item.title};
+    }
     if(source.maxItems>0&&!seen.has(item.key)&&seen.size>=source.maxItems){incomplete=true;return true;}
     if(beforePublish)await bounded(gateSignal=>beforePublish({signal:gateSignal}),life,gateTimeoutMs,'identity_timeout');
+    if(douyin&&(singleContinuation||!beforePublish)){
+      const blocked=await bounded(()=>barrier(page),life,3000);
+      if(blocked)fatal??=blocked;
+    }
     if(!await current(lease)){incomplete=true;return false;}
+    if(singleContinuation&&lease.snapshot.documentId!==latest.documentId){
+      // A video URL can canonicalize to a note. Require the new document
+      // itself to supply the selected media, never replay the previous data.
+      const freshLease=leaseFor(latest);
+      const fresh=normalize(await bounded(()=>readDetail(page,identity.platform,identity.work,{diagnostics}),life,3000));
+      if(!fresh?.mediaResolved||fresh.contentId!==identity.work||!await current(freshLease)||
+         latest.documentId!==freshLease.snapshot.documentId){fatal??='source_changed';return false;}
+      item={...fresh,sourceUrl:source.url};
+    }
     life.throwIfAborted();
     await output('item',{item});
     if(active&&!life.aborted)seen.set(item.key,item);
@@ -304,12 +343,39 @@ export async function scanPage(page, {
     try {if(req.isNavigationRequest()&&req.frame()===page.mainFrame()){observe(req);sourceTransitions++;navigating=true;terminal=false;chain=null;if(ready){incomplete=true;documentChanged=true;}return;}}catch{observe(req);return;}
     void start(req);
   };
-  const onNavigation=frame=>{if(frame===page.mainFrame()){const url=page.url();if(url!==lastNavigationUrl)sourceTransitions++;lastNavigationUrl=url;generation++;navigating=false;terminal=false;chain=null;if(ready)incomplete=true;}};
+  const stopPage=reason=>{
+    if(!reason||!active||life.aborted)return;
+    if(!fatal||fatal==='source_changed')fatal=reason;
+    if(preparationOpen)preparationRetirement.abort(Object.assign(new Error(fatal),{code:fatal}));
+  };
+  const onNavigation=frame=>{
+    if(frame!==page.mainFrame())return;
+    const url=frame.url();
+    if(douyin&&(ready||singleContinuation&&generation>0)){
+      if(!subjectMatches({url})||navigating&&url===lastNavigationUrl)stopPage('source_changed');
+    }
+    if(url!==lastNavigationUrl)sourceTransitions++;
+    lastNavigationUrl=url;generation++;navigating=false;terminal=false;chain=null;
+    if(ready)incomplete=true;
+  };
   const onResponse=response=>{
+    if(douyin)stopPage(mainDocumentBlock(response,page));
+    if(xhsSingle){
+      try{
+        const req=response.request();
+        if(req.isNavigationRequest()&&req.frame()===page.mainFrame())stopPage(xhsDocumentBlock(response.status()));
+      }catch{} // Pre-frame responses cannot authorize a note.
+    }
     if(active&&identity.platform==='douyin'&&identity.kind==='single')diagnostics?.observeResponse(response,page);
     const record=observations.get(response.request());if(record)record.status=response.status();
     const entry=requests.get(response.request());if(!entry){if(active)report(record,record?.verdict??'not_ready');return;}if(!active||life.aborted)return;
     inFlight.delete(response.request());
+    if(xhsSingle&&[401,403,429].includes(response.status())){
+      stopPage(xhsDocumentBlock(response.status()));return;
+    }
+    if(douyin&&[401,403,429].includes(response.status())){
+      stopPage(documentBlock(response));report(record,'payload_invalid');return;
+    }
     if(pending.size>=8){incomplete=true;report(record,'not_ready');return;}
     const job=(async()=>{
       let binding=await entry;
@@ -347,7 +413,7 @@ export async function scanPage(page, {
           if(await current(binding)){advance(binding,p,binding);if(p.end&&binding.input!==null)listEndSeen=true;report(record,binding.input===null?'rejected_cursor':'accepted',p);}
           else report(record,binding.verdict??'stale_generation',p);
         }else {
-          const raws=identity.platform==='douyin'?[data.aweme_detail]:(data.data?.items?.map(x=>x.note_card??x)??[]);
+          const raws=identity.platform==='douyin'?[data.aweme_detail]:(Array.isArray(data.data?.items)?data.data.items:[]);
           for(const raw of raws)if(!await publish(raw,binding))return;
         }
       });
@@ -358,7 +424,7 @@ export async function scanPage(page, {
     if(identity.kind==='single'){
       await diagnostics?.settle();diagnostics?.addFinal({unresolved:code==='work_unresolved',sourceChanged:code==='source_changed',scanExpired:expired,finalPath:page.url()});
     }
-    const reasonCode=['work_unresolved','challenge','rate_limited','auth_required','identity_unverified','source_changed','browser_closed','source_tab_required','manual_wait_timeout'].includes(code)?code:'input_required';
+    const reasonCode=['work_unresolved','work_unavailable','xhs_access_denied','xhs_share_network','challenge','rate_limited','auth_required','identity_unverified','source_changed','browser_closed','source_tab_required','manual_wait_timeout'].includes(code)?code:'input_required';
     finalReason=reasonCode;if(listScan)diagnostics?.add({tabConfirmed:false,manualWait:false});
     const payload={code:reasonCode,awaitingInput:false,message:'The page requires manual attention; automatic navigation has stopped.'};
     if(expired)await bounded(()=>{signal?.throwIfAborted();return emit('needs_action',payload);},signal,5000,'item_delivery_failed');
@@ -379,6 +445,7 @@ export async function scanPage(page, {
     }
     // Requests without responses, or new candidates arriving during the final
     // account check, lie outside the drained proof. Never certify their absence.
+    if(fatal)return needsAction(fatal);
     if(inFlight.size||pending.size)incomplete=true;
     const limited=source.maxItems>0&&seen.size>=source.maxItems;
     const complete=identity.kind==='single'?[...seen.values()].some(i=>i.mediaResolved):terminal&&chain?.ended&&!incomplete&&!limited&&!partialOnly;
@@ -392,7 +459,16 @@ export async function scanPage(page, {
   try {
     life.throwIfAborted();
     await bounded(()=>installSourceObserver(page,identity.platform,identity.kind),life,3000);
-    if(navigate)await bounded(()=>page.goto(source.url,{waitUntil:'domcontentloaded',timeout:30000}),life,30000);
+    if(navigate){
+      const response=await bounded(()=>page.goto(source.url,{waitUntil:'domcontentloaded',timeout:30000}),life,30000);
+      if(douyin)stopPage(documentBlock(response));
+      if(xhsSingle)stopPage(xhsDocumentBlock(response?.status?.()));
+    }
+    if(douyin||xhsSingle){
+      if(fatal)return await needsAction(fatal);
+      const blocked=await bounded(()=>barrier(page),life,3000);
+      if(blocked||fatal)return await needsAction(fatal??blocked);
+    }
     if(prepare){
       preparationRetirement=new AbortController();preparationSignal=AbortSignal.any([life,preparationRetirement.signal]);preparationOpen=true;
       try {
@@ -403,23 +479,26 @@ export async function scanPage(page, {
     }
     const initialGeneration=generation,initialTransitions=sourceTransitions;
     const initial=await snapshot();
-    if(navigating||sourceTransitions!==initialTransitions)return await needsAction('source_changed');
-    if(generation!==initialGeneration) {
-      // Chromium emits framenavigated for same-URL history.replaceState too.
-      // Admit it only after one stable, identical snapshot. Real navigations,
-      // URL excursions (including away/back), and endless churn stay retired.
-      const confirmationGeneration=generation;
+    // Only identical same-document history updates may settle. No new
+    // navigation, URL excursion, tab change, unbounded retry or extra goto.
+    let sampled=initialGeneration;
+    for(let check=0;generation!==sampled;check++){
+      if(fatal||navigating||sourceTransitions!==initialTransitions||check>=(singleContinuation?3:1))
+        return await needsAction(fatal??'source_changed');
+      sampled=generation;
       const confirmed=await snapshot();
-      if(navigating||generation!==confirmationGeneration||sourceTransitions!==initialTransitions||
-        !same(initial,confirmed))return await needsAction('source_changed');
+      if(!same(initial,confirmed)||initial.selected!==confirmed.selected)
+        return await needsAction(fatal??'source_changed');
     }
+    if(fatal||navigating||sourceTransitions!==initialTransitions)return await needsAction(fatal??'source_changed');
     if(!subjectMatches(initial))return await needsAction('source_changed');
     ready=true;latest=initial;preparationSnapshot=initial;if(listScan)diagnostics?.add({tabConfirmed:belongs(initial),manualWait:false});
-    const readDom=state=>bounded(()=>readListDom(page,identity.platform,{...scanBudget(source),kind:identity.kind,subject:identity.subject,accountId:source.accountId,expectedSnapshot:state}),life,3000);
+    const scope=state=>({platform:identity.platform,kind:identity.kind,subject:identity.subject,accountId:source.accountId,expectedSnapshot:state});
+    const readDom=state=>bounded(()=>readListDom(page,identity.platform,{...scanBudget(source),...scope(state)}),life,3000);
     const publishDom=async(dom,lease)=>{
       partialOnly ||= dom.partialOnly===true;
       incomplete ||= dom.truncated===true||dom.unparsed===true;
-      if(dom.items.length)await enqueue(async()=>{for(const raw of dom.items)if(!await publish(raw,lease))break;});
+      if(dom.items.length)await enqueue(async()=>{for(const raw of dom.items)if(!await publish(raw,lease,raw.linkKind))break;});
     };
     // Hold parsed continuation responses while the initial rendered segment
     // hydrates. Never drain pending/finish here: those API jobs await prepared.
@@ -467,16 +546,22 @@ export async function scanPage(page, {
           if(dom.end)return await finish();
         }
       }
+      if(fatal)return await needsAction(fatal);
       if(terminal)return await finish();
       if(listEndSeen){diagnostics?.add({listEndSeen:true});return await finish();}
       if(source.maxItems>0&&seen.size>=source.maxItems)return await finish('requested_limit');
       await output('progress',{phase:'scan',current:seen.size,message:'Observed accessible items; completeness requires source end evidence.'});
-      scrolls=Math.min(500,scrolls+1);await bounded(()=>scrollFeed(page),life,3000);await pause(waitMs,life);
+      if(!douyin||!listScan||belongs(state)){
+        scrolls=Math.min(500,scrolls+1);
+        await bounded(()=>scrollFeed(page,scope(state)),life,3000);
+      }
+      await pause(waitMs,life);
     }
     return await finish('stalled_or_timeout');
   }catch(error){
     signal?.throwIfAborted();
     if(life.aborted){finalReason='scan_boundary';return identity.kind==='single'?await needsAction('work_unresolved',true):{status:'completed',completeness:'partial',reasonCode:'scan_boundary',message:'scan_budget'};}
+    if(fatal)return await needsAction(fatal);
     if(documentChanged&&/Execution context was destroyed|Cannot find context with specified id/.test(error?.message??''))return await needsAction('source_changed');
     if(error?.code)return await needsAction(error.code);
     throw error;

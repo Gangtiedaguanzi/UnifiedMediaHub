@@ -27,6 +27,7 @@ public sealed class PreviewCache : IAsyncDisposable
     public Task<string?> LoadAsync(string platform,string? url,CancellationToken ct=default)
     {
         if(string.IsNullOrEmpty(url) || url.Length>36000) return Task.FromResult<string?>(null);
+        if(platform=="kuaishou" && !Allowed(platform,url,out _)) return Task.FromResult<string?>(null);
         var path=Path.Combine(root,Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(platform+"|"+url)))+".thumb");
         lock(disk)
         {
@@ -110,6 +111,11 @@ public sealed class PreviewCache : IAsyncDisposable
         uri=null;
         if(!Uri.TryCreate(url,UriKind.Absolute,out var u) || u.Scheme!="https" || !u.IsDefaultPort || u.UserInfo.Length>0 || u.HostNameType!=UriHostNameType.Dns) return false;
         var host=u.IdnHost.ToLowerInvariant();
+        if(platform=="kuaishou")
+        {
+            if(!KuaishouLinks.AllowsPreview(url,host))return false;
+            uri=u;return true;
+        }
         var suffixes=platform switch {"x"=>new[]{"pbs.twimg.com"},"douyin"=>new[]{"douyinpic.com","douyincdn.com","byteimg.com","pstatp.com","ibytedtos.com"},"xiaohongshu"=>new[]{"xhscdn.com","xhsimg.com"},_=>Array.Empty<string>()};
         if(!suffixes.Any(s=>host==s || (platform!="x" && host.EndsWith("."+s,StringComparison.Ordinal))))return false;
         uri=u;return true;

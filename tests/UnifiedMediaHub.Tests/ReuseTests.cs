@@ -16,6 +16,63 @@ public sealed class ReuseTests : IDisposable
     static SourceRequest Source()=>new(){Platform="x",Kind="single",Url="https://x.com/a/status/123"};
     static DownloadReceipt Receipt(string file,string status)=>new(){ContentKey="x:123",MediaIndex=1,FilePath=file,Status=status,Bytes=4,Sha256=Digest};
     HubCoordinator Hub(FixtureRunner runner)=>new(repo,runner,new(){DataRoot=root,DownloadRoot=root,EngineRoot=root,BrowserExecutable=Path.Combine(root,"browser.exe")});
+    [Theory]
+    [InlineData("different-root")]
+    [InlineData("different-category")]
+    [InlineData("wrong-hash")]
+    public async Task NewerReceiptCannotHideAnIntactFileInTheChosenFolder(string condition)
+    {
+        var destination=Path.Combine(root,"chosen");
+        var folder=Path.Combine(destination,"album");
+        Directory.CreateDirectory(folder);
+        var good=Path.Combine(folder,"good.jpg");
+        await File.WriteAllBytesAsync(good,Bytes);
+        var job=repo.CreateJob(Source(),destination,"album");
+        repo.UpsertItems(job.Id,[Item()]);
+        repo.RecordReceipt(job.Id,Receipt(good,"completed"));
+
+        var other=repo.CreateJob(Source(),root);
+        repo.UpsertItems(other.Id,[Item()]);
+        var newer=condition switch
+        {
+            "different-root"=>Path.Combine(root,"separate.jpg"),
+            "different-category"=>Path.Combine(destination,"separate.jpg"),
+            _=>Path.Combine(folder,"separate.jpg")
+        };
+        await File.WriteAllBytesAsync(newer,condition=="wrong-hash"?[4,3,2,1]:Bytes);
+        repo.RecordReceipt(other.Id,Receipt(newer,"completed"));
+
+        var runner=new FixtureRunner();
+        await using var hub=Hub(runner);
+        hub.Enable();
+        await hub.Submit(job.Id,"download");
+        Assert.Empty(runner.Requests);
+        Assert.Equal("completed",repo.GetJob(job.Id)!.Status);
+        var actual=Assert.Single(repo.ListLatestReceipts(job.Id));
+        Assert.Equal(("skipped",good),(actual.Status,actual.FilePath));
+        Assert.Equal(Bytes,await File.ReadAllBytesAsync(good));
+    }
+
+    [Fact]
+    public async Task NoVerifiedCopyInThisRootStillRequestsTheMissingFile()
+    {
+        var destination=Path.Combine(root,"chosen");
+        Directory.CreateDirectory(destination);
+        var broken=Path.Combine(destination,"bad.jpg");
+        await File.WriteAllBytesAsync(broken,[4,3,2,1]);
+        var job=repo.CreateJob(Source(),destination);
+        repo.UpsertItems(job.Id,[Item()]);
+        repo.RecordReceipt(job.Id,Receipt(broken,"completed"));
+        var runner=new FixtureRunner();
+        await using var hub=Hub(runner);
+        hub.Enable();
+        await hub.Submit(job.Id,"download");
+        var asset=Assert.Single(Assert.Single(Assert.Single(runner.Requests).Items!).Media);
+        Assert.Null(asset.ReuseFrom);
+        Assert.Equal("failed",repo.GetJob(job.Id)!.Status);
+        Assert.Equal(new byte[]{4,3,2,1},await File.ReadAllBytesAsync(broken));
+    }
+
     [Fact]
     public async Task OldHashLayoutReceiptIsReusedWithoutWorkerDownload()
     {

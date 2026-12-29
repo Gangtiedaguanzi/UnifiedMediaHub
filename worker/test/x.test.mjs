@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile,readdir} from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
@@ -53,7 +54,7 @@ test('X indexed single preserves unavailable reason before missing-index fallbac
  const f=await galleryFixture(t,[[-1,{error:'NotFoundError',message:'x'}]],{url:'https://x.com/a/status/1234567890123456789/video/2'});
  const result=await f.adapter.scan(f.ctx);assert.equal(result.reasonCode,'work_unavailable');
 });
-const browserExecutable=fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url));
+const browserExecutable=installedForTest().file;
 const engineRoot=fileURLToPath(new URL('../../runtime/engines',import.meta.url));
 for(const ending of ['finish','cancel'])test(`real X login notifies action before exact finish control and closes: ${ending}`,async t=>{
  const {Controls}=await import('../src/shared/protocol.mjs');const {xLoginPage,xLoginOrdinary}=await import('./fixtures/x-login-page.mjs');
@@ -105,6 +106,25 @@ test('X temporary cookie file is filtered and deleted after extraction failure',
  assert.equal(typeof x.xAdapter,'function');const {ctx,root,events}=await setup(t);let cookiePath,closed=false;
  const a=x.xAdapter({open:async()=>({cookies:async()=>[{name:'auth_token',value:'SYNTHETIC_SECRET',domain:'.x.com',path:'/',secure:true,expires:-1},{name:'unrelated',value:'DO_NOT_EXPORT',domain:'.evil.example',path:'/'}],close:async()=>{closed=true;}}),session:async(ctx,p,fn)=>fn({work:root,write:async(name,text)=>{const file=path.join(root,name);await writeFile(file,text);return file;},run:async args=>{cookiePath=args[args.indexOf('--cookies')+1];const data=await readFile(cookiePath,'utf8');assert.equal(data.includes('SYNTHETIC_SECRET'),true);assert.equal(data.includes('DO_NOT_EXPORT'),false);throw new Error('fixture_failure');}})});
  await assert.rejects(a.scan(ctx),/fixture_failure/);assert.equal(closed,true);await assert.rejects(readFile(cookiePath),{code:'ENOENT'});assert.equal(JSON.stringify(events).includes('SYNTHETIC_SECRET'),false);
+});
+test('an unresolved X single with an explicit photo suffix stays a single file on refresh',async t=>{
+ const {ctx,events,root}=await setup(t,{url:'https://x.com/a/status/1234567890123456789/photo/2'});
+ const row=number=>[3,'https://pbs.twimg.com/synthetic.jpg',{tweet_id:'1234567890123456789',num:number,extension:'jpg'}];
+ let rows=[row(2),[-1,{error:'AbortExtraction',message:'fixture'}]];
+ const adapter=x.xAdapter({
+  open:async()=>({cookies:async()=>[],close:async()=>{}}),
+  session:async(_ctx,_platform,run)=>run({write:async name=>path.join(root,name),run:async()=>({stdout:JSON.stringify(rows)})}),
+  transfer:async({item,asset})=>({contentKey:item.key,mediaIndex:asset.index,status:'completed'}),
+ });
+ const scan=await adapter.scan(ctx);
+ assert.equal(scan.completeness,'partial');
+ const original=events.find(e=>e.type==='item').item;
+ assert.equal(original.mediaResolved,false);
+ ctx.request.items=[original];
+ rows=[row(1),row(2)];
+ const result=await adapter.download(ctx);
+ assert.equal(result.status,'completed');
+ assert.deepEqual(events.filter(e=>e.type==='receipt').map(e=>e.receipt.mediaIndex),[2]);
 });
 test('X refresh preserves explicit video-only index selection and emits resolved item before receipt',async t=>{
  assert.equal(typeof x.xAdapter,'function');const {ctx,root,events}=await setup(t);let transfers=[];

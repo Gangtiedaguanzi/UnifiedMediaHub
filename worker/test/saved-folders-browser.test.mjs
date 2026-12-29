@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ const endpoint='https://www.douyin.com/aweme/v1/web/collects/list/?cursor=0&coun
 const source={platform:'douyin',kind:'saved_folders',url:'https://www.douyin.com/user/fixture-owner',accountId:'fixture-owner',maxItems:50};
 const body={status_code:0,cursor:10,has_more:0,collects_list:[{collects_id_str:'7312345678901234567',collects_name:'SYNTHETIC FOLDER',total_number:0},{collects_id_str:'7312345678901234568',collects_name:'SYNTHETIC FOLDER'}]};
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url)),args:['--disable-background-networking','--disable-component-update','--no-first-run','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file,args:['--disable-background-networking','--disable-component-update','--no-first-run','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
 after(async()=>{await browser?.close();});
 async function fixture(t,{payload=body,url=endpoint,mode='normal',duplicateGroup=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});t.after(()=>context.close());

@@ -59,6 +59,7 @@ public sealed class ContentItem
 
 public sealed class DownloadReceipt
 {
+    [System.Text.Json.Serialization.JsonIgnore] public string? MediaKind { get; set; } // Local proof only, never trusted from a worker.
     public string ContentKey { get; set; } = "";
     public int MediaIndex { get; set; }
     public string FilePath { get; set; } = "";
@@ -118,6 +119,8 @@ public sealed class WorkerPaths
 
 public sealed class WorkerRequest
 {
+    [System.Text.Json.Serialization.JsonIgnore] public string? KuaishouLayout { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool CaptionsOnly { get; set; }
     public int Version { get; set; } = 1;
     public string RequestId { get; set; } = "";
     public string Operation { get; set; } = "";

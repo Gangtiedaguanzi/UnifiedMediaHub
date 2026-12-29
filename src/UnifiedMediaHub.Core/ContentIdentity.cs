@@ -6,6 +6,12 @@ public static class ContentIdentity
     {
         ArgumentNullException.ThrowIfNull(item);
         var platform = item.Platform;
+        if (platform == "kuaishou")
+        {
+            if (!KuaishouLinks.MatchesWork(item.ContentId, item.SourceUrl))
+                throw new ArgumentException("Invalid Kuaishou work identity.", nameof(item));
+            return $"kuaishou:{item.ContentId}";
+        }
         if (platform is not ("x" or "telegram" or "douyin" or "xiaohongshu"))
             throw new ArgumentException("Unsupported content platform.", nameof(item));
         if (platform == "telegram")

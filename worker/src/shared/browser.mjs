@@ -1,31 +1,20 @@
 import { sourceTabState, bounded, pause } from './source-observation.mjs';
+import { douyinVisibleList } from './dy-visible-list.mjs';
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { verifiedBrowser } from './installed-browser.mjs';
 import { chromium, errors as browserErrors } from "playwright";
 import { securePrivateRoot } from "./private.mjs";
-import { safeDirectory, rejectLinks } from "./paths.mjs";
+import { safeDirectory } from "./paths.mjs";
 
 // Xiaohongshu's web API moved from edith.xiaohongshu.com to webapi.rednote.com (observed 2026-11-17); both are accepted.
 export const XHS_API_ORIGINS=['https://edith.xiaohongshu.com','https://webapi.rednote.com'];
 const activeRoots = new Set();
 const leases = new WeakMap();
-const packagedBrowser = fileURLToPath(
-  new URL(
-    "../../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe",
-    import.meta.url,
-  ),
-);
-
 async function acquireProfile(paths,platform,signal) {
   signal?.throwIfAborted();
-  if (!["x", "douyin", "xiaohongshu"].includes(platform))
+  if (!["x", "douyin", "xiaohongshu", "kuaishou"].includes(platform))
     throw new Error("unsupported_browser");
-  if (
-    path.resolve(paths.browserExecutable).toLowerCase() !==
-    path.resolve(packagedBrowser).toLowerCase()
-  )
-    throw new Error("invalid_browser_path");
-  await rejectLinks(packagedBrowser);
+  const selected=await verifiedBrowser(paths.browserExecutable);
   const key = path.resolve(paths.dataRoot).toLowerCase();
   if (activeRoots.has(key)) throw new Error("profile_busy");
   // The C# host holds the cross-process data-root mutex; Chromium also owns its
@@ -34,9 +23,9 @@ async function acquireProfile(paths,platform,signal) {
   const release = () => activeRoots.delete(key);
   try {
     const root = await securePrivateRoot(paths.dataRoot);
-    const profile = await safeDirectory(path.join(root, "browser", platform));
+    const profile = platform==='kuaishou'?null:await safeDirectory(path.join(root, "browser", selected.id, platform));
     signal?.throwIfAborted();
-    const lease=Object.freeze({profile,executable:packagedBrowser});
+    const lease=Object.freeze({profile,executable:selected.file});
     leases.set(lease,{key,platform,release});return lease;
   }catch(error){release();throw error;}
 }
@@ -51,22 +40,30 @@ export async function openBrowser(paths,platform,{headless=false,signal,profileL
   const owned=!profileLease;
   const lease=profileLease??await acquireProfile(paths,platform,signal);
   const state=leases.get(lease);
-  if(!state||state.platform!==platform||state.key!==path.resolve(paths.dataRoot).toLowerCase()||path.resolve(paths.browserExecutable).toLowerCase()!==path.resolve(packagedBrowser).toLowerCase())throw new Error('invalid_profile_lease');
+  if(!state||state.platform!==platform||state.key!==path.resolve(paths.dataRoot).toLowerCase()||paths.browserExecutable!==lease.executable)throw new Error('invalid_profile_lease');
   const release=()=>{if(owned){state.release();leases.delete(lease);}};
-  let context;
+  let context, anonymous;
   try {
-    context = await chromium.launchPersistentContext(lease.profile, {
-      executablePath: packagedBrowser,
+    await verifiedBrowser(lease.executable);
+    const launchOptions={
+      executablePath: lease.executable,
       headless,
-      viewport: null,
-      acceptDownloads: false,
       chromiumSandbox: true,
       args: [
         "--disable-background-networking",
         "--disable-component-update",
         "--no-first-run",
       ],
-    });
+    };
+    const contextOptions={viewport:null,acceptDownloads:false};
+    if(platform==='kuaishou'){
+      // Short-share redirects may carry private tracking parameters. Anonymous
+      // browsing must not write navigation history to a reusable account profile.
+      anonymous=await chromium.launch(launchOptions);
+      context=await anonymous.newContext({...contextOptions,serviceWorkers:'block'});
+    }else{
+      context=await chromium.launchPersistentContext(lease.profile,{...launchOptions,...contextOptions});
+    }
     context.once("close", release);
     const original = context.close.bind(context);
     const abort = () => {
@@ -77,6 +74,7 @@ export async function openBrowser(paths,platform,{headless=false,signal,profileL
         await original();
       } finally {
         signal?.removeEventListener("abort", abort);
+        await anonymous?.close().catch(()=>{});
         release();
       }
     };
@@ -88,12 +86,22 @@ export async function openBrowser(paths,platform,{headless=false,signal,profileL
     return context;
   } catch (error) {
     await context?.close().catch(() => {});
+    await anonymous?.close().catch(()=>{});
     release();
     throw error;
   }
 }
 
 // A bare "验证码" is not a challenge: a guest Xiaohongshu home shows a login dialog offering an SMS code.
+// A restricted note page may still carry a cached copy of a previous note.
+export function xhsDocumentBlock(status) {
+  if(status===401)return 'auth_required';
+  if(status===403)return 'xhs_access_denied';
+  if(status===429)return 'rate_limited';
+  if(status===404||status===410)return 'work_unavailable';
+  return status>=400?'xhs_share_network':null;
+}
+
 export function classifyBarrier({path:pathname='',text=''}={}) {
   if (
     /captcha|verify|website-login\/error/i.test(pathname) ||
@@ -259,6 +267,9 @@ export async function prepareSourceTab(page, platform, kind, {signal, timeoutMs=
 }
 export async function readListDom(page, platform, {maxAnchors=1000,kind,subject,accountId,expectedSnapshot}={}) {
   maxAnchors=Math.min(10000,Math.max(1000,Math.floor(maxAnchors)||1000));
+  if (platform === 'douyin') {
+    return page.evaluate(douyinVisibleList, {kind,subject,accountId,expectedSnapshot,maxAnchors});
+  }
   const ownSaved=platform==='xiaohongshu'&&kind==='saved';
   if(ownSaved) {
     const fresh=await tabSnapshot(page,platform,kind);
@@ -364,12 +375,7 @@ export async function readListDom(page, platform, {maxAnchors=1000,kind,subject,
       } catch {
         continue;
       }
-      if (platform === "douyin") {
-        if (!["www.douyin.com", "douyin.com"].includes(u.hostname)) continue;
-        const cid = u.pathname.match(/^\/(?:video|note)\/(\d+)/)?.[1];
-        if (cid)
-          items.push({ aweme_id: cid, desc: anchor.innerText.slice(0, 1500) });
-      } else {
+      if (platform === "xiaohongshu") {
         if (
           u.hostname !== "www.xiaohongshu.com" ||
           anchor.closest(".query-note-item")
@@ -405,9 +411,9 @@ export async function readListDom(page, platform, {maxAnchors=1000,kind,subject,
   }, {platform,maxAnchors,ownSaved,subject,accountId,expectedSnapshot});
 }
 
-export async function readDetail(page, platform, expected, {diagnostics}={}) {
+export async function readDetail(page, platform, expected, {diagnostics,includeCaption=false}={}) {
   const result=await page.evaluate(
-    ({ platform, expected }) => {
+    ({ platform, expected, includeCaption }) => {
       const diagnostic={embeddedScanned:0,rscRowsParsed:0,wrapperFound:false,detailFound:false,imageCount:0,liveVideoCount:0};
       const hasId = (x) =>
         x &&
@@ -439,7 +445,8 @@ export async function readDetail(page, platform, expected, {diagnostics}={}) {
                 "note_id",
                 "noteId",
                 "id",
-                "title","time",
+                "title","time","type","cover",
+                ...(includeCaption?["desc"]:[]),
                 "display_title",
                 "user",
                 "imageList",
@@ -465,6 +472,7 @@ export async function readDetail(page, platform, expected, {diagnostics}={}) {
         const state = window.__INITIAL_STATE__?.note;
         const note = state?.noteDetailMap?.[expected]?.note ?? state?.note;
         if (matches(note)) return finish(note);
+        if (includeCaption) return finish(null); // no caption from a list card or related-note script
       }
       const roots =
         platform === "douyin"
@@ -522,13 +530,18 @@ export async function readDetail(page, platform, expected, {diagnostics}={}) {
       }
       return finish(null);
     },
-    { platform, expected },
+    { platform, expected, includeCaption },
   );
   if(platform==='douyin')diagnostics?.add(result.diagnostic);
   return result.detail;
 }
 
-export async function scrollFeed(page) {
+export async function scrollFeed(page, options = {}) {
+  if (options.platform === 'douyin' && ['liked','saved','profile'].includes(options.kind)) {
+    const {kind,subject,accountId,expectedSnapshot} = options;
+    await page.evaluate(douyinVisibleList, {kind,subject,accountId,expectedSnapshot,scroll:true});
+    return;
+  }
   await page.evaluate(() => {
     const panel = document.querySelector('[role="tabpanel"]:not([hidden])');
     let el = panel;

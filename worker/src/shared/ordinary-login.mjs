@@ -5,9 +5,7 @@ import {rejectLinks} from './paths.mjs';
 
 export const ordinaryHostExecutable=fileURLToPath(new URL('../../../UnifiedMediaHub.exe',import.meta.url));
 export function ordinaryLoginArgs(profile,url){
- // NetworkServiceSandbox off: the packaged browser's sandboxed network service cannot read its own
- // executable, crashes, and the owned window is left with no network (Playwright runs it unsandboxed too).
- return [`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-features=NetworkServiceSandbox',url];
+ return [`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check',url];
 }
 
 // A short-lived native helper, itself inside the worker's Job. No browser CDP,

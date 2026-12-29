@@ -2,7 +2,9 @@ import path from "node:path";
 import { contentKey,validCategory,validTaskFolder } from "./paths.mjs";
 export const MAX_LINE = 65536;
 export const MAX_BRIDGE_ITEM_LINE = 512*1024;
+import {kuaishouRoute} from './kuaishou-url.mjs';
 const hosts = {
+  kuaishou: ['www.kuaishou.com','v.kuaishou.com'],
   x: ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "t.co"],
   telegram: ["t.me", "telegram.me", "www.t.me", "www.telegram.me"],
   douyin: ["www.douyin.com", "douyin.com", "v.douyin.com", "www.iesdouyin.com", "iesdouyin.com"],
@@ -38,6 +40,7 @@ export function validateSource(source) {
     if(source.kind==='saved_folder'&&(typeof source.folderId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(source.folderId)))throw new Error('invalid_source');
     if(source.kind==='saved_folders'&&source.folderId!=null)throw new Error('invalid_source');
   }
+  if(source.platform==='kuaishou'&&(source.kind!=='single'||!kuaishouRoute(source.url)))throw new Error('invalid_source');
   const u = new URL(source.url);
   if (
     !["http:", "https:"].includes(u.protocol) ||
@@ -57,6 +60,16 @@ export function validateRequest(r) {
   )
     throw new Error("invalid_request");
   validateSource(r.source);
+  if(r.source.platform==='kuaishou'){
+    if(!['scan','download'].includes(r.operation))throw new Error('invalid_operation');
+    if(r.operation==='scan' ? r.items?.length : r.items?.length!==1)throw new Error('invalid_items');
+    if(r.operation==='download'){
+      const item=r.items[0], route=kuaishouRoute(r.source.url);
+      if(!item||item.platform!=='kuaishou'||(item.key!=null&&contentKey(item)!==item.key)||
+          kuaishouRoute(item.sourceUrl)?.id!==item.contentId||(route.id&&route.id!==item.contentId))
+        throw new Error('invalid_identity');
+    }
+  }
   if(r.operation==='importBridge'&&(r.source.platform!=='douyin'||r.source.kind!=='bridge'))throw new Error('invalid_operation');
   if(r.source.kind==='bridge'&&!['importBridge','download'].includes(r.operation))throw new Error('invalid_operation');
   validCategory(r.paths?.category);validTaskFolder(r.paths?.folder);

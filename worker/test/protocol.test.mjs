@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -137,12 +138,7 @@ test("production worker cancellation during streamed write removes part and repo
       paths: {
         dataRoot: root,
         downloadRoot: path.join(root, "downloads"),
-        browserExecutable: fileURLToPath(
-          new URL(
-            "../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe",
-            import.meta.url,
-          ),
-        ),
+        browserExecutable: installedForTest().file,
         engineRoot: fileURLToPath(new URL("../../runtime", import.meta.url)),
       },
     }) + "\n",
@@ -279,12 +275,7 @@ test("production worker downloads selected synthetic media and exits, with hash 
       paths: {
         dataRoot: root,
         downloadRoot: path.join(root, "downloads"),
-        browserExecutable: fileURLToPath(
-          new URL(
-            "../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe",
-            import.meta.url,
-          ),
-        ),
+        browserExecutable: installedForTest().file,
         engineRoot: fileURLToPath(new URL("../../runtime", import.meta.url)),
       },
     }) + "\n",
@@ -317,12 +308,7 @@ test("validation rejects lookalike URLs, missing paths, invalid controls", () =>
     paths: {
       dataRoot: path.resolve("data"),
       downloadRoot: path.resolve("downloads"),
-      browserExecutable: fileURLToPath(
-        new URL(
-          "../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe",
-          import.meta.url,
-        ),
-      ),
+      browserExecutable: installedForTest().file,
       engineRoot: fileURLToPath(new URL("../../runtime", import.meta.url)),
     },
   };

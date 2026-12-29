@@ -1,9 +1,26 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';
 import {resolveSource} from '../src/shared/source-resolution.mjs';import {sourceIdentity,scanPage} from '../src/shared/scanner.mjs';import {normalizeDouyin} from '../src/shared/normalizers.mjs';import {DiagnosticCollector} from '../src/shared/diagnostics.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 const work='123456',raw=(live=false)=>({aweme_id:work,aweme_type:68,images:[{url_list:['https://p3.douyinpic.com/one.jpg'],...(live?{video:{play_addr:{url_list:['https://v3.douyinvod.com/live.mp4']}}}:{})},{url_list:['https://p3.douyinpic.com/two.jpg']}]});
 async function fixture(t,html,response){const context=await browser.newContext({serviceWorkers:'block'});t.after(()=>context.close());await context.route('**/*',r=>r.request().url().includes('/aweme/v1/web/aweme/detail/')?r.fulfill({contentType:'application/json',body:JSON.stringify(response??{status_code:0,aweme_detail:raw(true)})}):r.fulfill({contentType:'text/html; charset=utf-8',body:html}));return context.newPage();}
 for(const type of [2,68,150])for(const live of [false,true])test(`photo type ${type}, live=${live} keeps stable indexes`,()=>{const item=normalizeDouyin({...raw(live),aweme_type:type});assert.equal(item.mediaResolved,true);assert.deepEqual(item.media.map(m=>[m.index,m.kind]),live?[[1,'image'],[2,'video'],[3,'image']]:[[1,'image'],[2,'image']]);});
+for(const [label,images] of [
+ ['middle null',[raw().images[0],null,raw().images[1]]],
+ ['over 200',Array.from({length:201},(_,i)=>({url_list:['https://p3.douyinpic.com/synthetic-'+i+'.jpg']}))],
+ ['all absent',[null]]
+])test('ordinary note remains pending when the gallery is broken: '+label,async t=>{
+ const data={...raw(),images,video:{playAddr:['https://v1.zjcdn.com/synthetic.mp4']}};
+ const page=await fixture(t,'<script>window._ROUTER_DATA='+JSON.stringify(data)+'</script>');
+ const items=[];
+ const result=await scanPage(page,{source:{platform:'douyin',kind:'single',url:'https://www.douyin.com/note/'+work},
+   maxRounds:1,waitMs:1,emit:async(type,p)=>{if(type==='item')items.push(p.item)}});
+ assert.equal(result.reasonCode,'work_unresolved');
+ assert.equal(items.length,1);
+ assert.equal(items[0].contentId,work);
+ assert.equal(items[0].mediaResolved,false);
+ assert.equal(items[0].selected,false);
+});
 for(const host of ['www.iesdouyin.com','iesdouyin.com'])test(`slides identity and shortlink normalize to note for ${host}`,async t=>{
  const final=`https://${host}/share/slides/${work}/?SECRET_ACCOUNT=SECRET_TOKEN`;assert.equal(sourceIdentity({platform:'douyin',kind:'single',url:final}).work,work);
  const page=await fixture(t,`<script>if(location.hostname==='v.douyin.com')location.replace(${JSON.stringify(final)})</script>`);

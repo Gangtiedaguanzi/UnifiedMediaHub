@@ -71,8 +71,37 @@ internal static class SavedFoldersHarness
         OpenHistory(dyFolder);beforeGuard=fixture.Requests;
         Check(!window.DownloadButton.IsEnabled,"Douyin folder enabled download.");Click(window.DownloadButton);await window.LastAction;
         Check(fixture.Requests==beforeGuard&&window.StatusLine.Text.Contains("该平台收藏夹下载尚未接入"),"Douyin folder download handler did not reject locally.");
+        window.SourcePlatform.SelectedIndex=2;
+        OpenHistory(services.Repository.GetJob(directory.Id)!);
+        window.Folders.SelectedIndex=0;
+        window.FolderScanLimit.Text="51";fixture.ScanCount=1;
+        Click(window.FolderScanButton);await window.LastAction;
+        Check(services.Repository.ListJobs().Any(j=>j.Source.Kind=="saved_folder"&&j.Source.MaxItems==51&&j.Source.FolderId==folders[0].Id),"Expanded scan was not submitted.");
+        var captions=window.FindName("SaveCaptionsBox") as CheckBox;
+        Check(captions is {Visibility:Visibility.Visible,IsChecked:false},"Caption option missing or enabled by default.");
+        if(captions!=null)captions.IsChecked=true;
+        var at=fixture.CapturedDownloads.Count;
+        Click(window.DownloadButton);await window.LastAction;
+        var passes=fixture.CapturedDownloads.Skip(at).ToArray();
+        Check(passes.Length==2&&!passes[0].CaptionsOnly&&passes[1].CaptionsOnly&&passes[1].Items?.Single().Media.Count==0,"Opt-in did not schedule separate passes.");
+        window.SourceUrl.Text="分享 https://www.kuaishou.com/short-video/1";
+        fixture.ScanActionMode="ks-review";
+        var beforeReview=fixture.Continues;
+        Click(window.ScanButton);var pendingScan=window.LastAction;
+        await Wait(()=>services.Hub.AwaitingInput);
+        var confirm=window.FindName("KuaishouReviewButton") as Button??throw new InvalidOperationException("Missing retry control");
+        await Wait(()=>confirm.IsVisible&&confirm.IsEnabled);
+        Check(!pendingScan.IsCompleted&&fixture.Continues==beforeReview,"Retry started without user confirmation");
+        Click(confirm);await window.LastAction;await pendingScan;
+        await Wait(()=>!confirm.IsVisible);
+        Check(fixture.Continues==beforeReview+1&&!services.Hub.AwaitingInput,"Retry confirmation not retired");
+        fixture.ScanActionMode="none";
+        Check(window.Rows.Count==1&&window.Rows[0].Item.Platform=="kuaishou"&&window.DownloadButton.IsEnabled,"Kuaishou share did not yield a selectable preview.");
+        Check(captions is {Visibility:Visibility.Collapsed,IsChecked:false},"Caption option leaked to another platform.");
+        Click(window.DownloadButton);await window.LastAction;
+        Check(fixture.CapturedDownloads.LastOrDefault() is {CaptionsOnly:false,Source.Platform:"kuaishou"}&&fixture.Transfers==0,"Kuaishou selection routed to the wrong adapter.");
         Click(window.MasterButton);await window.LastAction;Check(services.Hub.ActiveCount==0&&services.Hub.PendingCount==0,"Disable left an operation active.");
-        File.WriteAllText(Path.Combine(output,"saved-folders-ui.json"),JsonSerializer.Serialize(new{fixture="offline-only",checksPassed=failures.Count==0,requests=fixture.Requests,directoryCount=folders.Length,selectedWorks=2,downloadRequests=fixture.CapturedDownloads.Count,downloadItems=download?.Items?.Count??0,transfers=fixture.Transfers,failures},new JsonSerializerOptions{WriteIndented=true}));
+        File.WriteAllText(Path.Combine(output,"saved-folders-ui.json"),JsonSerializer.Serialize(new{fixture="offline-only",checksPassed=failures.Count==0,kuaishouConfirmed=fixture.Continues-beforeReview,requests=fixture.Requests,directoryCount=folders.Length,selectedWorks=2,downloadRequests=fixture.CapturedDownloads.Count,downloadItems=download?.Items?.Count??0,transfers=fixture.Transfers,failures},new JsonSerializerOptions{WriteIndented=true}));
         if(failures.Count>0)throw new InvalidOperationException(string.Join("; ",failures));
     }
 

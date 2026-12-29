@@ -37,6 +37,9 @@ public partial class MainWindow : Window
     public MainWindow(AppServices services)
     {
         this.services=services; InitializeComponent(); DataContext=this;SourceInitialized+=(_,_)=>WindowTheme.Apply(this);Title += " · " + services.LoadedReleaseId;
+        var workArea = SystemParameters.WorkArea;
+        Width = Math.Min(Width, workArea.Width);
+        Height = Math.Min(Height, workArea.Height);
         OutputFolder.Text=services.Settings.DownloadRoot; ScanLimit.Text=services.Settings.MaxScanItems.ToString(); FolderPerTaskBox.IsChecked=services.Settings.FolderPerTask;
         DestinationLabel.Text="保存到："+services.Settings.DownloadRoot; DataLocation.Text="当前版本："+services.LoadedReleaseId+"\n数据目录："+services.DataRoot;
         FixtureLabel.Text=services.Smoke?"离线合成样本 · 无真实账号或平台请求":"本地预览版本 · 部分来源仍在完善";
@@ -58,7 +61,7 @@ public partial class MainWindow : Window
         try
         {
             if(services.Hub.Enabled)
-            {ClearQr();ClearInput();var stop=services.Hub.DisableAsync();await Task.WhenAll(stop,services.Previews.StopAsync(),services.StopBridgeAsync());StatusLine.Text="已全部停止。清单、登录状态和已下载的文件都保留。";}
+            {CancelDouyinReview();ClearQr();ClearInput();var stop=services.Hub.DisableAsync();await Task.WhenAll(stop,services.Previews.StopAsync(),services.StopBridgeAsync());StatusLine.Text="已全部停止。清单、登录状态和已下载的文件都保留。";}
             else {services.Hub.Enable();await services.StartConfiguredBridgeAsync();StatusLine.Text="总开关已打开。可以登录、扫描或下载了。";}
         }
         finally{MasterButton.IsEnabled=true;RefreshCounts();}
@@ -70,9 +73,14 @@ public partial class MainWindow : Window
         if(!SourceClassifier.TryClassify(SourceUrl.Text,out var source,out var error))throw new InvalidOperationException(error?.Any(c=>c>127)==true?error:"无法识别此链接。请使用平台的作品、作者主页或 Telegram 直接消息链接。");
         await NewScan(source!);
     });
-    async Task NewScan(SourceRequest source,bool legacy=false)
+    async Task NewScan(SourceRequest source)
     {
-        if(!legacy&&source.Platform=="douyin"&&source.Kind is "profile" or "liked" or "saved"){ShowBridgeHint();return;}
+        CancelDouyinReview();
+        if(IsDouyinList(source)){ReviewDouyin(source);return;}
+        await StartNewScan(source);
+    }
+    async Task StartNewScan(SourceRequest source)
+    {
         RequireEnabled();if(source.Kind!="saved_folder")source.MaxItems=services.Settings.MaxScanItems;
         if(source.Kind is "saved" or "liked")source.AccountId??=services.Account(source.Platform)?.AccountId;
         var job=services.Repository.CreateJob(source,services.Settings.DownloadRoot,NewCategory());currentJobId=job.Id;
@@ -81,14 +89,13 @@ public partial class MainWindow : Window
     }
     void OwnSource_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
-        if(Choice(SourcePlatform)=="douyin"){ShowBridgeHint();return;}
         RequireEnabled();var platform=Choice(SourcePlatform);var kind=Choice(OwnKind);var account=services.Account(platform);
         if(account==null)throw new InvalidOperationException("请先到“账号”页手动登录此平台，确认账号后再扫描我的收藏或喜欢。");
-        var url=platform switch {"x"=>kind=="saved"?"https://x.com/i/bookmarks":"https://x.com/i/likes","douyin"=>"https://www.douyin.com/user/"+Uri.EscapeDataString(account.AccountId),_=>"https://www.xiaohongshu.com/user/profile/"+Uri.EscapeDataString(account.AccountId)+"?tab="+(kind=="saved"?"fav":"liked")};
+        var url=platform switch {"x"=>kind=="saved"?"https://x.com/i/bookmarks":"https://x.com/i/likes","douyin"=>"https://www.douyin.com/user/"+Uri.EscapeDataString(account.AccountId)+"?showTab="+(kind=="saved"?"favorite_collection":"like"),"xiaohongshu"=>"https://www.xiaohongshu.com/user/profile/"+Uri.EscapeDataString(account.AccountId)+"?tab="+(kind=="saved"?"fav":"liked"),_=>throw new InvalidOperationException("此平台不提供个人列表入口。")};
         await NewScan(new(){Platform=platform,Kind=kind,Url=url,AccountId=account.AccountId,Label=UserText.Kind(kind)});
     });
     void SourcePlatform_Changed(object sender,SelectionChangedEventArgs e)
-    {if(FolderChooser==null)return;bridgeHintForced=false;ClearFolderPicker();RefreshFolderPicker();RefreshBridgeUi();}
+    {if(FolderChooser==null)return;CancelDouyinReview();bridgeHintForced=false;ClearFolderPicker();RefreshFolderPicker();RefreshBridgeUi();}
     void ClearFolderPicker(){folderPicker.Clear();Folders.Items.Clear();FolderChooser.Visibility=Visibility.Collapsed;FolderScanButton.IsEnabled=false;}
     void Folder_Changed(object sender,SelectionChangedEventArgs e){if(FolderScanButton!=null)RefreshFolderPicker();}
     static bool CanScanFolderMembers(string platform)=>platform=="xiaohongshu";
@@ -131,7 +138,7 @@ public partial class MainWindow : Window
     void FolderScan_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
         RequireEnabled();if(!CanScanFolderMembers(Choice(SourcePlatform)))throw new InvalidOperationException("该平台收藏夹内容扫描尚未支持；当前可读取目录。");
-        if(!int.TryParse(FolderScanLimit.Text,out var limit)||limit<1||limit>50)throw new InvalidOperationException("专辑首批作品上限应为 1 至 50 的整数。");
+        if(!int.TryParse(FolderScanLimit.Text,out var limit)||limit<1||limit>SavedFolders.MaxBoardItems)throw new InvalidOperationException("专辑作品上限应为 1 至 1000 的整数，默认 50 条。");
         await NewScan(folderPicker.Select((Folders.SelectedItem as WorkerFolder)?.Id,Choice(SourcePlatform),services.Account(Choice(SourcePlatform))?.AccountId,limit));
     });
     void Chats_Click(object sender,RoutedEventArgs e)=>Start(async()=>
@@ -184,7 +191,7 @@ public partial class MainWindow : Window
     // Download page source area: three ways to add content, one shown at a time.
     bool bridgeHintForced;
     SourceRequest? pastedSource;
-    void SourceMode_Changed(object sender,SelectionChangedEventArgs e){if(PastePanel==null)return;bridgeHintForced=false;RefreshSourcePanels();}
+    void SourceMode_Changed(object sender,SelectionChangedEventArgs e){if(PastePanel==null)return;CancelDouyinReview();bridgeHintForced=false;RefreshSourcePanels();}
     void ShowSourceMode(string mode)=>SourceMode.SelectedIndex=mode switch{"account"=>1,"telegram"=>2,_=>0};
     void RefreshSourcePanels()
     {
@@ -194,47 +201,65 @@ public partial class MainWindow : Window
         AccountPanel.Visibility=mode=="account"?Visibility.Visible:Visibility.Collapsed;
         TelegramPanel.Visibility=mode=="telegram"?Visibility.Visible:Visibility.Collapsed;
         var platform=Choice(SourcePlatform);var douyin=platform=="douyin";
-        OwnKindRow.Visibility=douyin?Visibility.Collapsed:Visibility.Visible;
+        OwnKindRow.Visibility=Visibility.Visible;
         XhsFolderEntry.Visibility=platform=="xiaohongshu"?Visibility.Visible:Visibility.Collapsed;
-        var account=douyin?null:services.Account(platform);
-        SourceAccountLine.Text=douyin?"":SignedIn(account)??"还没登录 "+UserText.Platform(platform);
-        SourceLoginButton.Visibility=!douyin&&account==null?Visibility.Visible:Visibility.Collapsed;
+        var account=services.Account(platform);
+        SourceAccountLine.Text=SignedIn(account)??"还没登录 "+UserText.Platform(platform);
+        SourceLoginButton.Visibility=account==null?Visibility.Visible:Visibility.Collapsed;
         var telegram=services.Account("telegram");
         TelegramAccountLine.Text=SignedIn(telegram)??"还没登录 Telegram";
         TelegramLoginButton.Visibility=telegram==null?Visibility.Visible:Visibility.Collapsed;
         var douyinList=pastedSource is {Platform:"douyin",Kind:"profile" or "liked" or "saved"};
-        BridgeHint.Visibility=bridgeHintForced||mode=="account"&&douyin||mode=="paste"&&douyinList?Visibility.Visible:Visibility.Collapsed;
+        RefreshDouyinReview();
+        BridgeHint.Visibility=(bridgeHintForced||mode=="account"&&douyin||mode=="paste"&&douyinList)&&douyinWaitId==null?Visibility.Visible:Visibility.Collapsed;
+        DouyinHintText.Text=bridgeHintForced?"已从 Edge 导入的清单，请在原页面重新发送。":
+            "专用浏览器无需脚本。需要指定收藏夹或无法读取时，可手动改用 Edge 桥接。";
     }
     static string? SignedIn(AccountRecord? account)=>account==null?null:string.IsNullOrWhiteSpace(account.DisplayName)?"已登录":"已登录："+account.DisplayName;
-    void SourceUrl_Changed(object sender,TextChangedEventArgs e){bridgeHintForced=false;RefreshRecognition();RefreshSourcePanels();}
+    void SourceUrl_Changed(object sender,TextChangedEventArgs e){CancelDouyinReview();bridgeHintForced=false;RefreshRecognition();RefreshSourcePanels();}
     // Says what the pasted text is before anything is scanned; reading it never starts work.
     void RefreshRecognition()
     {
         if(SourceRecognition==null||SourceRecognitionIcon==null)return;
         var text=SourceUrl.Text;string message;string tone;pastedSource=null;
-        if(string.IsNullOrWhiteSpace(text)){message="支持 X、抖音、小红书的作品和作者主页，以及 Telegram 的频道、话题和消息链接；整段分享文字也能直接粘贴。";tone="Muted";}
-        else if(SourceClassifier.TryClassify(text,out var source,out var error)){pastedSource=source;message="认出来了："+UserText.Platform(source!.Platform)+" · "+UserText.Kind(source.Kind);tone="Good";}
+        if(string.IsNullOrWhiteSpace(text)){message="支持快手单条作品、X / 抖音 / 小红书作品和作者主页、Telegram 链接，可粘贴整段分享文字。";tone="Muted";}
+        else if(SourceClassifier.TryClassify(text,out var source,out var error)){pastedSource=source;message="认出来了："+UserText.Platform(source!.Platform)+" · "+UserText.Kind(source.Kind)+(source.Platform=="kuaishou"?" · 仅保存页面明确允许下载的内容":"");tone="Good";}
         else{message=error?.Any(c=>c>127)==true?error:"认不出这个链接。请粘贴作品、作者主页或 Telegram 消息链接。";tone="Warn";}
-        var brush=(System.Windows.Media.Brush)FindResource(tone);
-        SourceRecognition.Text=message;SourceRecognition.Foreground=brush;SourceRecognitionIcon.Stroke=tone=="Muted"?(System.Windows.Media.Brush)FindResource("Faint"):brush;
+        SourceRecognition.Text=message;
+        SourceRecognition.SetResourceReference(TextBlock.ForegroundProperty,tone);
+        SourceRecognitionIcon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,tone=="Muted"?"Faint":tone);
         SourceRecognitionIcon.Data=(System.Windows.Media.Geometry)FindResource(tone=="Good"?"IcoCheck":"IcoInfo");
     }
     void SourceLogin_Click(object sender,RoutedEventArgs e)
     {
+        CancelDouyinReview();
         var platform=sender==TelegramLoginButton?"telegram":Choice(SourcePlatform);
         LoginPlatform.SelectedIndex=platform switch{"telegram"=>1,"douyin"=>2,"xiaohongshu"=>3,_=>0};Pages.SelectedIndex=1;
     }
+    void Pages_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Reserve room for the list and actions even with an expanded source review.
+        if (e.WidthChanged) Pages.Tag = e.NewSize.Width < 1080 ? "compact" : null;
+        if (e.HeightChanged) Resources["SourceMaxHeight"] = Math.Max(180, e.NewSize.Height - 310);
+    }
     void PreviewArea_SizeChanged(object sender,SizeChangedEventArgs e)
-    {EmptySteps.Visibility=e.NewSize.Height>=300?Visibility.Visible:Visibility.Collapsed;EmptyIcon.Visibility=e.NewSize.Height>=210?Visibility.Visible:Visibility.Collapsed;}
+    {EmptySteps.Visibility=e.NewSize.Height>=70?Visibility.Visible:Visibility.Collapsed;EmptyIcon.Visibility=e.NewSize.Height>=175?Visibility.Visible:Visibility.Collapsed;}
     void SelectAll_Click(object sender,RoutedEventArgs e){foreach(var row in Rows)row.Selected=true;RefreshSelection();}
     void SelectNone_Click(object sender,RoutedEventArgs e){foreach(var row in Rows)row.Selected=false;RefreshSelection();}
     void Download_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
         RequireEnabled();if(currentJobId==null || !Rows.Any(r=>r.Selected))throw new InvalidOperationException("请先扫描清单并至少勾选一项。");
         var source=services.Repository.GetJob(currentJobId)?.Source;
+        if(douyinReview!=null)throw new InvalidOperationException("请先确认或取消待扫描的清单。");
+        if(IsDouyinList(source)){
+            CheckDouyinAccount(source!);
+            if(services.Hub.ActiveJobId==currentJobId||services.Hub.QueueSnapshot.Any(q=>q.JobId==currentJobId))
+                throw new InvalidOperationException("请等待当前清单的操作结束，再下载勾选的作品。");
+        }
         if(source?.Kind=="bridge")services.Repository.ReviewBridgeAccount(currentJobId,services.Account("douyin")?.AccountId);
         if(!CanDownloadSource(source))throw new InvalidOperationException(ChatDirectoryState.IsDirectory(source)?"聊天目录不能下载，请重新读取目录并选择聊天。":source?.Kind=="saved_folders"?"收藏夹目录不能下载；请先选择专辑并扫描作品。":"该平台收藏夹下载尚未接入；本次不会开始下载。");
-        await services.Hub.Submit(currentJobId,"download");Refresh();
+        var saveText=source?.Platform=="xiaohongshu"&&SaveCaptionsBox.IsChecked==true;
+        await services.Hub.SubmitDownload(currentJobId,saveText);Refresh();
     });
     void Pause_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {if(currentJobId!=null){var job=services.Repository.GetJob(currentJobId)!;await Task.WhenAll(services.Hub.StopJobAsync(currentJobId),services.Previews.StopAsync(job.Source.Platform));}ClearInput();});
@@ -243,8 +268,8 @@ public partial class MainWindow : Window
     void Preview_SelectionChanged(object sender,SelectionChangedEventArgs e)=>AuthorButton.IsEnabled=PreviewGrid.SelectedItem is PreviewRow row && AuthorSources.TryGet(row.Item,out _);
     void Login_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
-        RequireEnabled();var platform=Choice(LoginPlatform);
-        var url=platform switch{"x"=>"https://x.com/","telegram"=>"https://t.me/","douyin"=>"https://www.douyin.com/",_=>"https://www.xiaohongshu.com/"};
+        RequireEnabled();CancelDouyinReview();var platform=Choice(LoginPlatform);
+        var url=platform switch{"x"=>"https://x.com/","telegram"=>"https://t.me/","douyin"=>"https://www.douyin.com/","xiaohongshu"=>"https://www.xiaohongshu.com/",_=>throw new InvalidOperationException("此平台不提供登录入口。")};
         var job=services.Repository.CreateJob(new(){Platform=platform,Kind="profile",Url=url,Label="手动登录"},services.Settings.DownloadRoot);
         ActionMessage.Text="正在打开本程序专用登录，请稍候。";var login=services.Hub.Submit(job.Id,"login");RefreshCounts();await login;
         var result=services.Repository.GetJob(job.Id)!;
@@ -252,7 +277,16 @@ public partial class MainWindow : Window
         RefreshLoginAction(announce:platform==Choice(LoginPlatform));RefreshAccount();
     });
     void FinishLogin_Click(object sender,RoutedEventArgs e)=>Start(async()=>{FinishLoginButton.IsEnabled=false;await services.Hub.SendControlAsync(new{command="finish-login"});});
-    void Continue_Click(object sender,RoutedEventArgs e)=>Start(async()=>{ContinueButton.IsEnabled=false;await services.Hub.SendControlAsync(new{command="continue"});});
+    void Continue_Click(object sender,RoutedEventArgs e)=>Start(async()=>
+    {
+        var platform=Choice(LoginPlatform);
+        if(!platformActions.TryGetValue(platform,out var action)||action.Event.AwaitingInput!=true||
+            action.Event.Code is not ("challenge" or "input_required" or "source_tab_required")||action.Event.InputType!=null)
+            throw new InvalidOperationException("本次操作已结束，请核对当前任务。");
+        if(platform=="douyin"&&action.Event.Code=="source_tab_required"){await ContinueDouyinAsync(action.JobId);return;}
+        ContinueButton.IsEnabled=false;
+        await services.Hub.SendControlAsync(new{command="continue"},expectedJobId:action.JobId);
+    });
     void SubmitInput_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
         if(inputJobId==null || inputJobId!=services.Hub.ActiveJobId)throw new InvalidOperationException("此输入请求已结束，请重新开始登录。");
@@ -304,7 +338,8 @@ public partial class MainWindow : Window
         {
             ActionMessage.Text=UserText.LoginAction(services.Repository.GetJob(id)?.Source,e.Code,waiting);
             if(e.Code=="source_tab_required" && services.Repository.GetJob(id)?.Source is SourceRequest source)
-                ActionMessage.Text="本次扫描："+UserText.Platform(source.Platform)+" · "+UserText.Kind(source.Kind)+"。"+ActionMessage.Text;
+                ActionMessage.Text=IsDouyinList(source)&&waiting?DouyinPrompt(source):
+                    "本次扫描："+UserText.Platform(source.Platform)+" · "+UserText.Kind(source.Kind)+"。"+ActionMessage.Text;
             StatusLine.Text=ActionMessage.Text;
             if(!waiting)ActionMessage.Text="本次操作已结束，请手动发起新操作。"+ActionMessage.Text;
             FinishLoginButton.IsEnabled=waiting && e.Code=="auth_required" && services.Repository.GetJob(id)?.Source.Label=="手动登录";
@@ -341,11 +376,18 @@ public partial class MainWindow : Window
             }
             SourceLabel.Text=UserText.Platform(job.Source.Platform)+" · "+UserText.Kind(job.Source.Kind)+(string.IsNullOrWhiteSpace(job.Source.Label)||job.Source.Label==UserText.Kind(job.Source.Kind)?"":" · "+job.Source.Label);
             ScanSummary.Text=ChatDirectoryState.IsDirectory(job.Source)?"聊天目录 · "+UserText.Status(job.Status):job.Source.Kind=="saved_folders"?$"共 {services.Repository.GetFolders(job.Id).Count} 个收藏夹 · "+UserText.Status(job.Status):$"共 {items.Count} 项 · "+UserText.Status(job.Status);
+            if(job.Source is {Platform:"douyin",Kind:"bridge"})
+                ScanSummary.Text=UserText.BridgeSummary(job,items.Count,receipts.Count>0);
+            else if(IsDouyinList(job.Source)){
+                SourceLabel.Text="抖音 · 专用浏览器 · "+DouyinScope(job.Source);
+                if(job.Completeness!="complete")ScanSummary.Text=$"部分清单 · {items.Count} 项 · "+UserText.Status(job.Status);
+            }
             DestinationLabel.Text="保存到："+Destination(job,HubCoordinator.NextDownloadRoot(job,receipts,services.Settings.DownloadRoot));
             var key=string.Join('\u001f',job.Id,job.Status,job.ReasonCode,job.Message,services.Hub.AwaitingInput,services.Hub.ActiveJobId==job.Id);
             if(key!=statusKey){statusKey=key;
-            if(!string.IsNullOrEmpty(job.Message))StatusLine.Text=job.Source is {Platform:"x",Label:"手动登录"}&&job.ReasonCode=="auth_required"?UserText.LoginAction(job.Source,job.ReasonCode,services.Hub.ActiveJobId==job.Id&&services.Hub.AwaitingInput):UserText.JobMessage(job.Message);
-            if(job.Status=="needs_action" && !services.Hub.AwaitingInput)StatusLine.Text=((job.Source.Kind=="bridge"&&job.ReasonCode is "bridge_refresh_required" or "bridge_restricted_media"||job.ReasonCode is "rate_limited" or "download_root_unavailable")&&!string.IsNullOrEmpty(job.Message)?UserText.JobMessage(job.Message):UserText.LoginAction(job.Source,job.ReasonCode,false));
+            if(IsDouyinWait(job.Id))StatusLine.Text=DouyinPrompt(job.Source);
+            else if(!string.IsNullOrEmpty(job.Message))StatusLine.Text=job.Source is {Platform:"x",Label:"手动登录"}&&job.ReasonCode=="auth_required"?UserText.LoginAction(job.Source,job.ReasonCode,services.Hub.ActiveJobId==job.Id&&services.Hub.AwaitingInput):UserText.JobMessage(job.Message);
+            if(job.Status=="needs_action" && !services.Hub.AwaitingInput)StatusLine.Text=((job.Source.Platform=="xiaohongshu"&&job.ReasonCode=="work_unresolved"||job.Source.Kind=="bridge"&&job.ReasonCode is "bridge_refresh_required" or "bridge_restricted_media"||job.ReasonCode is "rate_limited" or "download_root_unavailable")&&!string.IsNullOrEmpty(job.Message)?UserText.JobMessage(job.Message):UserText.LoginAction(job.Source,job.ReasonCode,false));
             }
         }
         EmptyState.Visibility=Rows.Count==0?Visibility.Visible:Visibility.Collapsed;RefreshSelection();RefreshAccount();
@@ -363,8 +405,41 @@ public partial class MainWindow : Window
         if(scanProgressCacheKey!=progressKey){historicalScanProgress=currentJobId==null?null:services.Repository.GetLatestScanProgress(currentJobId);scanProgressCacheKey=progressKey;}
         RefreshScanProgress();
     }
-    void RefreshSelection(){SelectionSummary.Text=$"已选择 {Rows.Count(r=>r.Selected)} / {Rows.Count} 项";var source=currentJobId==null?null:services.Repository.GetJob(currentJobId)?.Source;DownloadButton.Content=ChatDirectoryState.IsDirectory(source)?"请先读取目录并选择聊天":source?.Kind=="saved_folders"?"请先选择专辑并扫描作品":source?.Kind=="saved_folder"&&!CanDownloadSource(source)?"收藏夹下载待支持":"下载所选";DownloadButton.IsEnabled=source?.Bridge is not {ConfirmationRequired:true,Confirmed:false}&&CanDownloadSource(source)&&services.Hub.Enabled&&Rows.Any(r=>r.Selected);}
-    void RefreshCounts(){RefreshBridgeUi();RefreshSelection();RefreshFolderPicker();RefreshChatDirectory();RefreshQr();ResendCodeButton.IsEnabled=services.Hub.AwaitingInput&&(delivery?.CanResend(DateTimeOffset.UtcNow-deliveryReceived)??false);MasterButton.Content=services.Hub.Enabled?"● 总开关：开":"总开关：关 · 点击开启";MasterButton.Tag=services.Hub.Enabled?"on":"off";MasterButton.ToolTip=services.Hub.Enabled?"点击停止全部任务并释放内存":null;OwnedCount.Text=$"自有操作 {services.Hub.ActiveCount} · 排队 {services.Hub.PendingCount} · 预览 {services.Previews.ActiveCount}";RefreshResources();RefreshScanProgress();}
+    string? captionJob;
+    void RefreshSelection()
+    {
+        SelectionSummary.Text=$"已选择 {Rows.Count(r=>r.Selected)} / {Rows.Count} 项";
+        var source=currentJobId==null?null:services.Repository.GetJob(currentJobId)?.Source;
+        if(captionJob!=currentJobId){captionJob=currentJobId;SaveCaptionsBox.IsChecked=false;}
+        SaveCaptionsBox.Visibility=source?.Platform=="xiaohongshu"&&CanDownloadSource(source)&&Rows.Count>0?Visibility.Visible:Visibility.Collapsed;
+        SaveCaptionsBox.IsEnabled=services.Hub.ActiveJobId!=currentJobId&&!services.Hub.QueueSnapshot.Any(q=>q.JobId==currentJobId);
+        DownloadButton.Content=ChatDirectoryState.IsDirectory(source)?"请先读取目录并选择聊天":source?.Kind=="saved_folders"?"请先选择专辑并扫描作品":source?.Kind=="saved_folder"&&!CanDownloadSource(source)?"收藏夹下载待支持":"下载所选";
+        var ready=!IsDouyinList(source)||DouyinAccountMatches(source!)&&services.Hub.ActiveJobId!=currentJobId&&!services.Hub.QueueSnapshot.Any(q=>q.JobId==currentJobId);
+        DownloadButton.IsEnabled=ready&&douyinReview==null&&source?.Bridge is not {ConfirmationRequired:true,Confirmed:false}&&CanDownloadSource(source)&&services.Hub.Enabled&&Rows.Any(r=>r.Selected);
+    }
+    bool WaitingForKuaishou(string? jobId) =>
+        jobId!=null&&jobId==currentJobId&&services.Hub.ActiveJobId==jobId&&services.Hub.AwaitingInput&&
+        platformActions.TryGetValue("kuaishou",out var action)&&action.JobId==jobId&&
+        action.Event is {Type:"needs_action",Code:"ks_confirm_direct",AwaitingInput:true};
+
+    void RefreshKuaishouReview()
+    {
+        if(KuaishouReview==null||KuaishouReviewButton==null)return;
+        var canRetry=WaitingForKuaishou(currentJobId);
+        KuaishouReview.Visibility=canRetry?Visibility.Visible:Visibility.Collapsed;
+        KuaishouReviewButton.IsEnabled=canRetry;
+        KuaishouReviewButton.Tag=canRetry?currentJobId:null;
+    }
+
+    void KuaishouReview_Click(object sender,RoutedEventArgs e)=>Start(async()=>{
+        if(KuaishouReviewButton.Tag is not string id||!WaitingForKuaishou(id))
+            throw new InvalidOperationException("本次快手确认已结束，请核对当前任务。");
+        KuaishouReviewButton.IsEnabled=false;
+        await services.Hub.SendControlAsync(new{command="continue"},expectedJobId:id);
+        RefreshKuaishouReview();
+    });
+
+    void RefreshCounts(){RefreshKuaishouReview();RefreshBridgeUi();RefreshSelection();RefreshFolderPicker();RefreshChatDirectory();RefreshQr();ResendCodeButton.IsEnabled=services.Hub.AwaitingInput&&(delivery?.CanResend(DateTimeOffset.UtcNow-deliveryReceived)??false);MasterButton.Content=services.Hub.Enabled?"● 总开关：开":"总开关：关 · 点击开启";MasterButton.Tag=services.Hub.Enabled?"on":"off";MasterButton.ToolTip=services.Hub.Enabled?"点击停止全部任务并释放内存":null;OwnedCount.Text=$"进行中 {services.Hub.ActiveCount} · 排队 {services.Hub.PendingCount} · 预览 {services.Previews.ActiveCount}";RefreshResources();RefreshScanProgress();}
     void RefreshScanProgress()
     {
         static string Count(long? value)=>value?.ToString()??"未知";
@@ -469,9 +544,11 @@ public partial class MainWindow : Window
     {Process.Start(new ProcessStartInfo((offeredUpdate?.PageUrl??UpdateFeed.ReleasesPage).AbsoluteUri){UseShellExecute=true});return Task.CompletedTask;});
     void OpenHistory_Click(object sender,RoutedEventArgs e)=>OpenHistory();
     void History_DoubleClick(object sender,MouseButtonEventArgs e)=>OpenHistory();
-    void OpenHistory(){if(HistoryGrid.SelectedItem is not HistoryRow row)return;currentJobId=row.Job.Id;Rows.Clear();if(ChatDirectoryState.IsDirectory(row.Job.Source)){ClearChatDirectory();StatusLine.Text="此历史记录是聊天目录。请在历史页重新扫描目录，再选择聊天；不会下载目录。";}else if(row.Job.Source.Kind=="saved_folders"){SourcePlatform.SelectedIndex=row.Job.Source.Platform=="douyin"?1:2;ShowFolderDirectory(row.Job);}else if(services.Hub.Enabled){services.Previews.Enable();services.Previews.EnablePlatform(row.Job.Source.Platform);}Pages.SelectedIndex=0;Refresh();}
-    void Rescan_Click(object sender,RoutedEventArgs e)=>Start(async()=>{RequireEnabled();if(HistoryGrid.SelectedItem is HistoryRow row){currentJobId=row.Job.Id;Rows.Clear();Pages.SelectedIndex=0;if(services.Hub.ActiveJobId==row.Job.Id || services.Hub.QueueSnapshot.Any(q=>q.JobId==row.Job.Id))throw new InvalidOperationException("请先停止此任务再更改扫描范围。");
-        if(row.Job.Source.Kind=="bridge"){ShowBridgeHint();return;}if(ChatDirectoryState.IsDirectory(row.Job.Source))await ReadChatDirectory(row.Job);
+    void OpenHistory(){if(HistoryGrid.SelectedItem is not HistoryRow row)return;CancelDouyinReview();currentJobId=row.Job.Id;Rows.Clear();if(ChatDirectoryState.IsDirectory(row.Job.Source)){ClearChatDirectory();StatusLine.Text="此历史记录是聊天目录。请在历史页重新扫描目录，再选择聊天；不会下载目录。";}else if(row.Job.Source.Kind=="saved_folders"){SourcePlatform.SelectedIndex=row.Job.Source.Platform=="douyin"?1:2;ShowFolderDirectory(row.Job);}else if(services.Hub.Enabled){services.Previews.Enable();services.Previews.EnablePlatform(row.Job.Source.Platform);}Pages.SelectedIndex=0;Refresh();}
+    void Rescan_Click(object sender,RoutedEventArgs e)=>Start(async()=>{RequireEnabled();if(HistoryGrid.SelectedItem is HistoryRow row){CancelDouyinReview();currentJobId=row.Job.Id;Rows.Clear();Pages.SelectedIndex=0;if(services.Hub.ActiveJobId==row.Job.Id || services.Hub.QueueSnapshot.Any(q=>q.JobId==row.Job.Id))throw new InvalidOperationException("请先停止此任务再更改扫描范围。");
+        if(row.Job.Source.Kind=="bridge"){ShowBridgeHint();return;}
+        if(IsDouyinList(row.Job.Source)){Refresh();ReviewDouyin(row.Job.Source,row.Job.Id);return;}
+        if(ChatDirectoryState.IsDirectory(row.Job.Source))await ReadChatDirectory(row.Job);
         else if(row.Job.Source.Kind=="saved_folders"){SourcePlatform.SelectedIndex=row.Job.Source.Platform=="douyin"?1:2;services.Repository.SetScanLimit(row.Job.Id,50);var directory=services.Repository.GetJob(row.Job.Id)!;ShowFolderDirectory(directory);Folders.Items.Clear();folderPicker.Begin(directory.Id,directory.Source);await services.Hub.Submit(row.Job.Id,"listFolders");}
         else {if(row.Job.Source.Kind=="saved_folder"&&!CanScanFolderMembers(row.Job.Source.Platform))throw new InvalidOperationException("该平台收藏夹内容扫描尚未支持；不会改为扫描全部收藏。");services.Previews.Enable();services.Repository.SetScanLimit(row.Job.Id,row.Job.Source.Kind=="saved_folder"?row.Job.Source.MaxItems:services.Settings.MaxScanItems);await services.Hub.Submit(row.Job.Id,"scan");}Refresh();}});
     void StopHistory_Click(object sender,RoutedEventArgs e)=>Start(async()=>{if(HistoryGrid.SelectedItem is HistoryRow row)await Task.WhenAll(services.Hub.StopJobAsync(row.Job.Id),services.Previews.StopAsync(row.Job.Source.Platform));});
@@ -552,10 +629,18 @@ public sealed class PreviewRow : INotifyPropertyChanged
     public string Identity=>item.Platform=="telegram"?$"{item.ChatId} / 消息 {item.MessageId}":item.ContentId;
     public string MediaCount=>!item.MediaResolved&&item.Media.Count==0?"下载时解析":string.Join(" · ",new[]{(item.Media.Count(m=>m.Kind=="image"),"图"),(item.Media.Count(m=>m.Kind=="video"),"视频")}.Where(p=>p.Item1>0).Select(p=>$"{p.Item1} {p.Item2}")) is {Length:>0} text?text:"无媒体";
     public string Result=>result;
+    public bool HasFailures { get; private set; }
     public bool HasPublicLink=>SourceClassifier.TryClassify(item.SourceUrl,out var source,out _) && source!.Platform==item.Platform && source.Kind=="single";
     public PreviewRow(ContentItem item,Action<string,bool> select,IReadOnlyList<DownloadReceipt> receipts){this.item=item;this.select=select;Update(item,receipts);}
     public void Update(ContentItem value,IReadOnlyList<DownloadReceipt> receipts)
-    {item=value;var files=receipts.Where(r=>r.ContentKey==item.Key).ToArray();result=ResultText.Item(ResultSummary.From([item],files,false));Notify("");}
+    {
+        item=value;
+        var files=receipts.Where(r=>r.ContentKey==item.Key).ToArray();
+        var summary=ResultSummary.From([item],files,false);
+        result=ResultText.Item(summary);
+        HasFailures=summary.Failed>0;
+        Notify("");
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     void Notify([CallerMemberName]string? property=null)=>PropertyChanged?.Invoke(this,new(property));
 }
@@ -572,11 +657,20 @@ public sealed class HistoryRow(HubJob job,IReadOnlyList<ContentItem> items,IRead
 internal static class ResultText
 {
     // One item: whether its files are saved. A task: how much of the selection is saved, plus any problem.
-    internal static string Item(ResultSummary r)=>r.Completed+r.Skipped+r.Failed==0?"未下载":(r.Failed>0?$"失败 {r.Failed} · ":"")+(r.Completed+r.Skipped>=r.KnownAssets&&r.KnownAssets>0?"已保存":$"已保存 {r.Completed+r.Skipped}/{r.KnownAssets}");
+    internal static string Item(ResultSummary r)
+    {
+        var saved=r.Completed+r.Skipped;
+        if(saved+r.Failed==0)return "未下载";
+        if(r.Failed>0)return $"失败 {r.Failed} · 已保存 {saved}/{r.KnownAssets}";
+        if(r.UnresolvedWorks>0)return $"已保存 {saved} · 待核对";
+        return r.Pending==0?"已保存":$"已保存 {saved}/{r.KnownAssets}";
+    }
     internal static string Task(ResultSummary r,string? message)
     {
         var saved=r.Completed+r.Skipped;
         var line=$"已选 {r.SelectedWorks}/{r.Works} 条"+(saved+r.Failed>0?$" · 已保存 {saved} 个文件":"")+(r.Failed>0?$" · 失败 {r.Failed}":"");
+        if(r.Pending>0)line+=$" · 待处理 {r.Pending} 个文件";
+        if(r.UnresolvedWorks>0)line+=$" · 待解析 {r.UnresolvedWorks} 条";
         return string.IsNullOrWhiteSpace(message)||message is "已完成。" or "扫描完成。"?line:line+"\n"+message;
     }
 }

@@ -24,7 +24,7 @@ function validate(dataRoot,root,target,kind) {
   let readable=false;
   if(pieces.length===4||pieces.length===5){
     const [platform,author,work,file]=pieces.slice(offset);
-    try{readable=(!offset||validCategory(pieces[0])===pieces[0])&&['x','telegram','douyin','xiaohongshu'].includes(platform)&&
+    try{readable=(!offset||validCategory(pieces[0])===pieces[0])&&['x','telegram','douyin','xiaohongshu','kuaishou'].includes(platform)&&
       !!author&&safeSegment(author,40,'')===author&&safeSegment(work,140,'')===work&&
       /^(?:无日期|[0-9]{4,6}-[0-9]{2}-[0-9]{2})_.+_[A-Za-z0-9_-]{1,64}$/.test(work)&&
       new RegExp('^(?:0[1-9]|[1-9][0-9]+)\\.[a-z0-9]{1,10}\\.'+uuid+'\\.part$').test(file);
@@ -41,7 +41,7 @@ function validate(dataRoot,root,target,kind) {
   // Flat task layout: [category/]<platform>/<task folder>/<stamp>_..._<NN>.<ext>.<uuid>.part
   if(!readable&&(pieces.length===3||pieces.length===4)){
     const shift=pieces.length===4?1:0,[platform,folder,file]=pieces.slice(shift);
-    try{const base=file.slice(0,-(37+5));readable=(!shift||validCategory(pieces[0])===pieces[0])&&['x','telegram','douyin','xiaohongshu'].includes(platform)&&
+    try{const base=file.slice(0,-(37+5));readable=(!shift||validCategory(pieces[0])===pieces[0])&&['x','telegram','douyin','xiaohongshu','kuaishou'].includes(platform)&&
       validTaskFolder(folder)===folder&&safeSegment(base,240,'')===base&&
       new RegExp('^(?:无日期|[0-9]{4,6}-[0-9]{2}-[0-9]{2}_[0-9]{6})_.*[A-Za-z0-9_-]\\.[a-z0-9]{1,10}\\.'+uuid+'\\.part$').test(file);
     }catch{}

@@ -1,8 +1,9 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';import {downloadAsset} from '../src/shared/download.mjs';import {browserAdapter} from '../src/shared/browser-adapter.mjs';import {DiagnosticCollector} from '../src/shared/diagnostics.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 const ua='SyntheticBrowserUA/156';
 async function direct(t,redirect){
  const root=await mkdtemp(path.join(os.tmpdir(),'umh-media-headers-'));t.after(()=>rm(root,{recursive:true,force:true}));const calls=[],diagnostics=new DiagnosticCollector();

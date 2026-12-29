@@ -1,6 +1,7 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';
 import {scanPage} from '../src/shared/scanner.mjs';import {tabSnapshot} from '../src/shared/browser.mjs';import {DiagnosticCollector,diagnosticEntry} from '../src/shared/diagnostics.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>browser?.close());
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>browser?.close());
 const subject='SECRET_MixedCase_-Subject',source={platform:'douyin',kind:'liked',url:`https://www.douyin.com/user/${subject}`,accountId:subject};
 const markup='<body><div role="tablist"><button role="tab" aria-selected="false">作品</button><button role="tab" aria-selected="true">喜欢</button><button role="tab" aria-selected="false">收藏</button></div><div role="tabpanel"></div>';
 const cases=[

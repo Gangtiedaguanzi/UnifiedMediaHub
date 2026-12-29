@@ -9,9 +9,17 @@ public sealed class ResultSummary
     public static ResultSummary From(IEnumerable<ContentItem> items,IEnumerable<DownloadReceipt> receipts,bool selectedOnly=true)
     {
         var all=items.ToArray();var scope=all.Where(i=>!selectedOnly||i.Selected).ToArray();
-        var latest=receipts.GroupBy(r=>(r.ContentKey,r.MediaIndex)).ToDictionary(g=>g.Key,g=>g.Last());
+        var latest=receipts.GroupBy(r=>(r.ContentKey,r.MediaIndex,
+            Kind: HubRepository.RequiresMediaKind(r.ContentKey) ? r.MediaKind : null))
+            .ToDictionary(g=>g.Key,g=>g.Last());
         int completed=0,skipped=0,failed=0,pending=0,duplicates=0;
-        foreach(var item in scope)foreach(var asset in item.Media){latest.TryGetValue((item.Key,asset.Index),out var receipt);switch(receipt?.Status){case "completed":completed++;break;case "skipped":skipped++;break;case "failed":failed++;break;default:pending++;break;}if(receipt?.Status is "completed" or "skipped" && receipt.DuplicateOfContentKey!=null)duplicates++;}
+        foreach(var item in scope)foreach(var asset in item.Media)
+        {
+            var kind = HubRepository.RequiresMediaKind(item.Key) ? asset.Kind : null;
+            latest.TryGetValue((item.Key,asset.Index,kind),out var receipt);
+            switch(receipt?.Status){case "completed":completed++;break;case "skipped":skipped++;break;case "failed":failed++;break;default:pending++;break;}
+            if(receipt?.Status is "completed" or "skipped" && receipt.DuplicateOfContentKey!=null)duplicates++;
+        }
         return new(){Works=all.Length,SelectedWorks=all.Count(i=>i.Selected),KnownAssets=scope.Sum(i=>i.Media.Count),Completed=completed,Skipped=skipped,Failed=failed,Pending=pending,UnresolvedWorks=scope.Count(i=>!i.MediaResolved),DuplicateAssets=duplicates};
     }
 }

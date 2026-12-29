@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -7,7 +8,7 @@ import {chromium} from 'playwright';
 // rules also keep the negative control offline when the preload is omitted.
 test('command preload protects a browser test without a handwritten guard import',async t=>{
  const browser=await chromium.launch({headless:true,
-  executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url)),
+  executablePath:installedForTest().file,
   args:['--no-proxy-server','--disable-background-networking','--disable-component-update','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND']});
  try{
   const page=await browser.newPage();let response,httpFailed=false;

@@ -39,7 +39,7 @@ export function sourceTabState({ platform, kind, targetHandle }) {
     const signature=`semantic:${candidates.length}:${valid}:${candidates.map(g=>`${sourceVisible(g)}:${ownedTabs(g).map(e=>`${category(e.textContent)??'?'}:${e.getAttribute('aria-selected')??'false'}:${sourceVisible(e)}:${category(e.getAttribute('aria-label'))??(e.getAttribute('aria-label')?.trim()?'invalid':'')}`).join('|')}`).join(';')}:${meaningful}`;
     return {target,selected:!!target && target.getAttribute('aria-selected')==='true',pending:!meaningful,meaningful,signature,semantic:true,groups:candidates,tabs:candidates.flatMap(ownedTabs)};
   };
-  const inspect = () => {
+  const inspectTabs = () => {
     if(platform==='douyin') {
       const groups=[...document.querySelectorAll('[role="tablist"]')];
       if(groups.length)return inspectDouyin(groups);
@@ -55,6 +55,33 @@ export function sourceTabState({ platform, kind, targetHandle }) {
     return { target, selected: !!(target && selected(target)), pending: (!modern || !!group) && nodes.length === 0,
       signature: `${modern ? 'modern' : 'legacy'}:${groups.length}:${tabs.map(e => `${e.textContent.trim()}:${selected(e)}`).join('|')}`,
       meaningful: (modern && !group) || nodes.length > 0 };
+  };
+  // These are the three visible list containers also used by the Edge bridge.
+  // A saved grid may itself contain a user-post-list. It is never a profile.
+  const markers = {liked:'user-like-list', saved:'user-favorite-list', profile:'user-post-list'};
+  const markerSelector = Object.values(markers).map(name=>'[data-e2e="'+name+'"]').join(',');
+  const inspect = () => {
+    const tabs = inspectTabs();
+    if (platform !== 'douyin' || !Object.hasOwn(markers, kind)) return tabs;
+    const query = new URL(location.href).searchParams;
+    const route = query.getAll('showTab');
+    const names = {liked:['like'], saved:['favorite_collection','collection','collect'], profile:['post']};
+    const routeMatches = route.length === 1 && names[kind].includes(route[0]);
+    const listRoute = (route.length === 0 || routeMatches) && !query.has('modal_id') &&
+      !query.has('showSubTab');
+    const grids = document.querySelectorAll(markerSelector);
+    const roots = grids.length <= 32 ? [...grids].filter(e => !e.parentElement?.closest(markerSelector) &&
+      !e.closest('aside,nav,dialog,[role="dialog"],[role="navigation"]') && sourceVisible(e)) : [];
+    const grid = roots.length === 1 && roots[0].dataset.e2e === markers[kind] ? roots[0] : null;
+    // Without primary tabs require both an explicit route and a unique visible
+    // grid. Never let a grid override an ambiguous or contrary tab selection.
+    if (!tabs.semantic && tabs.pending && grid && listRoute && routeMatches) {
+      tabs.selected = true;
+      tabs.pending = false;
+      tabs.meaningful = true;
+      tabs.signature = 'grid:' + markers[kind];
+    }
+    return {...tabs, grid, named: grids.length > 0, listRoute};
   };
   const key = Symbol.for('UnifiedMediaHub.sourceObserver');
   let state = window[key];
@@ -140,7 +167,13 @@ export function sourceTabState({ platform, kind, targetHandle }) {
       });
       // Initial empty-shell hydration has no prior selection lease to retire.
       // Feed updates outside the primary structure do not affect this check.
-      if (state.meaningful && (next.signature !== state.signature || transientSource || sourceChanged || toggled || replaced)) state.generation++;
+      // A grid can be replaced or temporarily relabelled and restored in a
+      // single mutation batch. Appending or virtualizing its cards is normal.
+      const gridChanged = prior.grid && (prior.grid !== next.grid || records?.some(r =>
+        r.type === 'attributes' && ['data-e2e','inert','aria-hidden','hidden'].includes(r.attributeName) &&
+          r.target.contains(prior.grid) && r.oldValue !== r.target.getAttribute(r.attributeName) ||
+        r.type === 'childList' && [...r.removedNodes].some(n => n.contains(prior.grid))));
+      if (state.meaningful && (next.signature !== state.signature || transientSource || sourceChanged || toggled || replaced || gridChanged)) state.generation++;
       state.signature = next.signature; state.meaningful ||= next.meaningful;
       state.observed=next;
     };

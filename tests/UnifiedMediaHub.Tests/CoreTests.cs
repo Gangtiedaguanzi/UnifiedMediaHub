@@ -122,6 +122,46 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void DouyinBrokenDetailCannotInheritAnOlderGalleryOrItsMissingSlot()
+    {
+        using var repo = Open();
+        SourceRequest source = new() { Platform="douyin", Kind="single", Url="https://www.douyin.com/note/123" };
+        var prior=repo.CreateJob(source,root);
+        var job=repo.CreateJob(source,root);
+        ContentItem Detail(bool valid) => new()
+        {
+            Platform="douyin", ContentId="123", SourceUrl=source.Url, Selected=valid, MediaResolved=valid,
+            Media=[new(){Index=1, Kind="image", Url="https://p3.douyinpic.com/synthetic-one.jpg"},
+                   new(){Index=2, Kind="image", Url=valid?"https://p3.douyinpic.com/synthetic-two.jpg":null},
+                   new(){Index=3, Kind="image", Url="https://p3.douyinpic.com/synthetic-three.jpg"}]
+        };
+        repo.UpsertItems(prior.Id,[Detail(true)]);
+        repo.UpsertItems(job.Id,[Detail(false)]);
+        var broken=Assert.Single(repo.ListItems(job.Id));
+        Assert.False(broken.MediaResolved);
+        Assert.False(broken.Selected);
+        Assert.Null(broken.Media[1].Url);
+        var good=Detail(true);
+        good.Media.RemoveAt(2);
+        repo.UpsertItems(job.Id,[good]);
+        var fixedItem=Assert.Single(repo.ListItems(job.Id));
+        Assert.True(fixedItem.MediaResolved);
+        Assert.False(fixedItem.Selected);
+        Assert.Equal(2,fixedItem.Media.Count);
+        repo.SetSelected(job.Id,fixedItem.Key,true);
+        good.Media.RemoveAt(0);
+        repo.UpsertItems(job.Id,[good]); // a transfer retry emits only slot 2
+        Assert.Equal(2,Assert.Single(repo.ListItems(job.Id)).Media.Count);
+        var tooLarge=Detail(false);
+        tooLarge.Media.Clear();
+        repo.UpsertItems(job.Id,[tooLarge]);
+        var pending=Assert.Single(repo.ListItems(job.Id));
+        Assert.False(pending.MediaResolved);
+        Assert.Empty(pending.Media);
+        Assert.Equal(3,Assert.Single(repo.ListItems(prior.Id)).Media.Count);
+    }
+
+    [Fact]
     public void NewlyDiscoveredUnresolvedMediaDoesNotInheritResolvedState()
     {
         using var repo = Open(); var job = repo.CreateJob(new(), root); repo.UpsertItems(job.Id, [Item()]);

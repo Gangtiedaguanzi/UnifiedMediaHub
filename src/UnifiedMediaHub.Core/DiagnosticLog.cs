@@ -14,6 +14,58 @@ public sealed class DiagnosticLog
  public static Dictionary<string,object>? Clean(JsonElement raw)
  {
   if(raw.ValueKind!=JsonValueKind.Object)return null;var result=new Dictionary<string,object>();
+  if(raw.TryGetProperty("ksView",out var view))
+  {
+   if(raw.TryGetProperty("ksStage",out _)||raw.TryGetProperty("ksPage",out _)||
+      view.ValueKind!=JsonValueKind.String||view.GetString() is not ("last" or "peak"))return null;
+   result["ksView"]=view.GetString()!;
+   foreach(var key in new[]{"ksPlayers","ksLoaded","ksAreas","ksImages","ksShares","ksOwned","ksOther",
+       "ksPhoto","ksWork","ksCompact","ksVideo","ksItem","ksPermalinks"}){
+    if(!raw.TryGetProperty(key,out var value)||!value.TryGetInt32Safe(out var count)||count is <0 or >200)return null;
+    result[key]=count;
+   }
+   foreach(var key in new[]{"ksCanonical","ksText","ksHover"}){
+    if(!raw.TryGetProperty(key,out var flag)||flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))return null;
+    result[key]=flag.GetBoolean();
+   }
+   int shares=(int)result["ksShares"],owned=(int)result["ksOwned"],other=(int)result["ksOther"];
+   if((int)result["ksLoaded"]>(int)result["ksPlayers"]||owned>shares||other>shares||
+      (view.GetString()=="last"&&shares<200&&owned+other>shares))return null;
+   return result;
+  }
+  if(raw.TryGetProperty("ksPage",out var page))
+  {
+   if(raw.TryGetProperty("ksStage",out _) || page.ValueKind!=JsonValueKind.String ||
+      page.GetString() is not ("loading" or "busy" or "ready"))return null;
+   result["ksPage"]=page.GetString()!;
+   foreach(var (key,min,max) in new[]{("ksChecks",1,10),("ksElapsedMs",0,60000),("ksOwners",0,200),
+      ("ksLinks",0,200),("ksButtons",0,200),("ksMenus",0,200),("ksUnbound",0,200)}){
+    if(!raw.TryGetProperty(key,out var field)||!field.TryGetInt32Safe(out var count)||count<min||count>max)return null;
+    result[key]=count;
+   }
+   return result;
+  }
+  if(raw.TryGetProperty("ksStage",out var phase))
+  {
+   if(phase.ValueKind!=JsonValueKind.String||phase.GetString() is not ("before" or "short" or "mobile" or "direct" or "recheck"))return null;
+   result["ksStage"]=phase.GetString()!;
+   foreach(var name in new[]{"ksStartMs","ksWaitMs"}){
+    if(!raw.TryGetProperty(name,out var time)||!time.TryGetInt32Safe(out var ms)||ms is <0 or >60000)return null;
+    result[name]=ms;
+   }
+   foreach(var name in new[]{"ksResponse","ksCommitted","ksRecheck"}){
+    if(!raw.TryGetProperty(name,out var flag)||flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))return null;
+    result[name]=flag.GetBoolean();
+   }
+   bool responded=(bool)result["ksResponse"];
+   if((bool)result["ksRecheck"]!=(phase.GetString()=="recheck")||!responded&&(bool)result["ksCommitted"]||
+      raw.TryGetProperty("status",out var http)!=responded)return null;
+   if(responded){
+    if(!http.TryGetInt32Safe(out var code)||code is <100 or >599)return null;
+    result["status"]=code;
+   }
+   return result;
+  }
   foreach(var key in new[]{"path","finalPath","snapshotPath"})if(raw.TryGetProperty(key,out var path)&&path.ValueKind==JsonValueKind.String&&path.GetString() is {Length:>0 and <=16384} text&&Uri.TryCreate(new Uri("https://diagnostic.invalid"),text,out var uri))result[key]=string.Join('/',uri.AbsolutePath.Split('/').Select(p=>p.Length==0?"":Parts.Contains(p)?p:":id"));
   if(raw.TryGetProperty("host",out var host)&&host.ValueKind==JsonValueKind.String&&host.GetString() is {} h){var match=Regex.Match(h,"^(?:[a-z0-9-]+\\.)*((?:douyinvod|douyinpic|byteimg|xhscdn|twimg|zjcdn)\\.com)$",RegexOptions.CultureInvariant);if(match.Success)result["host"]=match.Groups[1].Value;}
   foreach(var (key,min,max) in new[]{("status",100,599),("attempt",1,8),("requestOrdinal",1,1024),("requestSubjectLength",0,256),("sourceSubjectLength",0,256),("accountIdLength",0,256),("embeddedScanned",0,1000),("rscRowsParsed",0,50),("awemeType",0,10000),("mediaType",0,10000),("imageCount",0,200),("liveVideoCount",0,200),("unknownFieldCount",0,10000),("entryCount",0,1000),("unsupportedMedia",0,100000),("rounds",0,500),("scrolls",0,500),("published",0,10000)})if(raw.TryGetProperty(key,out var n)&&n.TryGetInt32Safe(out var value)&&value>=min&&value<=max)result[key]=value;

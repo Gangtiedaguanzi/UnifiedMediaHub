@@ -68,7 +68,7 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
         {
             if(request.Source.Platform=="telegram" || request.Source.Kind is "saved" or "liked" or "saved_folder")await emit(new(){Type="account",Platform=request.Source.Platform,Authenticated=true,AccountId="fixtureAccount"});
             if(ScanActionMode!="none"){
-                await emit(new(){Type="needs_action",Code="source_tab_required",AwaitingInput=true});
+                await emit(new(){Type="needs_action",Code=ScanActionMode=="ks-review"?"ks_confirm_direct":"source_tab_required",AwaitingInput=true});
                 if(ScanActionMode=="expiry"){
                     await Task.Delay(1200,ct);
                     await emit(new(){Type="needs_action",Code="manual_wait_timeout",AwaitingInput=false});
@@ -81,6 +81,11 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
             {
                 ct.ThrowIfCancellationRequested();var platform=request.Source.Platform;
                 var item=new ContentItem{Platform=platform,ContentId=i.ToString(),Key=$"{platform}:{i}",SourceUrl=$"https://x.com/fixtureAuthor/status/{i}",Title=(i%3) switch{0=>"离线样本 · 山间的光线与风景",1=>"离线样本 · 城市散步记录",_=>"离线样本 · 海边的一天"},Author="合成作者 · 仅供界面验证",AuthorUrl="https://x.com/fixtureAuthor",CreatedAt="2026-10-24",ThumbnailUrl=Thumbnails.Count>0?Thumbnails[(i-1)%Thumbnails.Count]:null,MediaResolved=true,Media=[new(){Index=1,Kind="image",Extension="png"},new(){Index=2,Kind=i%3==0?"video":"image",Extension=i%3==0?"mp4":"png"}]};
+                if(platform=="kuaishou"){item.SourceUrl=$"https://www.kuaishou.com/short-video/{i}";item.AuthorUrl=null;}
+                if(platform=="douyin" && ScanActionMode=="douyin"){
+                    item.ContentId=(1000000+i).ToString();item.Key="douyin:"+item.ContentId;item.SourceUrl="https://www.douyin.com/video/"+item.ContentId;
+                    item.AuthorUrl="https://www.douyin.com/user/fixtureAuthor";item.MediaResolved=false;item.Media=[];
+                }
                 if(platform=="telegram"){item.ChatId=request.Source.ChatId??"channel_123";item.MessageId=i.ToString();item.Key=$"telegram:{item.ChatId}:{i}";item.SourceUrl="";item.AuthorUrl=null;}
                 await emit(new(){Type="item",Item=item});
             }
@@ -97,8 +102,22 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
         }
         if(request.Operation=="download")
         {
-            if(request.Source.AccountId!=null)await emit(new(){Type="account",Platform=request.Source.Platform,Authenticated=true,AccountId="fixtureAccount"});
+            if(request.Source.AccountId!=null)await emit(new(){RequestId=request.RequestId,Type="account",Platform=request.Source.Platform,Authenticated=true,AccountId="fixtureAccount"});
+            if(request.CaptionsOnly&&CaptureDownloadsOnly)
+            {
+                CapturedDownloads.Add(request);
+                var count=request.Items!.Count;
+                for(int n=1;n<=count;n++)await emit(new(){RequestId=request.RequestId,Type="progress",Phase="caption_saved",Current=n,Total=count});
+                await emit(new(){RequestId=request.RequestId,Type="complete",Status="completed",Completeness="unknown"});
+                return;
+            }
             if(CaptureDownloadsOnly){CapturedDownloads.Add(request);await emit(new(){Type="complete",Status="completed",Completeness="partial"});return;}
+            if(request.Source.Platform=="douyin" && ScanActionMode=="douyin"){
+                foreach(var item in request.Items??[]){
+                    item.MediaResolved=true;item.Media=[new(){Index=1,Kind="image",Extension="png"},new(){Index=2,Kind="image",Extension="png"}];
+                    await emit(new(){Type="item",Item=item});
+                }
+            }
             foreach(var item in request.Items??[])
                 foreach(var media in item.Media)
                 {
@@ -128,6 +147,7 @@ internal static class SmokeHarness
         if(File.Exists(Path.Combine(output,"x-login-guidance-probe"))){try{await XLoginGuidanceHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"bridge-probe"))){try{await BridgeHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"saved-folders-probe"))||File.Exists(Path.Combine(output,"saved-folders-rescan-probe"))){try{await SavedFoldersHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
+        if(File.Exists(Path.Combine(output,"douyin-source-probe"))){try{services.Fixture!.Thumbnails.Add(SyntheticThumbnail(0));await DouyinSourceHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"source-wait-probe"))){try{await ManualSourceWaitHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"readiness-probe"))){try{await ReadinessHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"telegram-qr-probe"))){try{await TelegramQrHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}

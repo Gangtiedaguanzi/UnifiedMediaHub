@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ import {scanPage} from '../src/shared/scanner.mjs';
 
 // Synthetic, isolated contexts only. Every browser request is fulfilled locally.
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});
 after(async()=>{await browser?.close();});
 const source={platform:'douyin',kind:'saved',url:'https://www.douyin.com/user/synthetic_owner',accountId:'synthetic_owner'};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));

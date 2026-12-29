@@ -115,6 +115,133 @@ public sealed class CoordinatorTests : IDisposable
         Assert.Equal("completed",repo.GetJob(job.Id)!.Status);Assert.Equal(status,Assert.Single(repo.ListReceipts(job.Id)).Status);
     }
 
+    WorkerEvent Saved(string key,int index,string status="completed")
+    {
+        var bytes=new byte[]{1,2,3,(byte)index};
+        var path=Path.Combine(root,$"part-{index}.jpg");
+        File.WriteAllBytes(path,bytes);
+        return new(){Type="receipt",Receipt=new(){ContentKey=key,MediaIndex=index,FilePath=path,
+            Bytes=bytes.Length,Sha256=Convert.ToHexString(SHA256.HashData(bytes)),Status=status}};
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AlbumProgressRequiresEveryDistinctVerifiedFile(bool initiallyUnresolved)
+    {
+        var job=Job();
+        var album=Item();
+        if(initiallyUnresolved){album.MediaResolved=false;album.Media.Clear();}
+        repo.UpsertItems(job.Id,[album]);
+        var snapshots=new List<string?>();
+        var runner=new FixtureRunner(async(_,emit,_)=>{
+            if(initiallyUnresolved)await emit(new(){Type="item",Item=Item()});
+            await emit(Saved(album.Key,2,"skipped"));
+            snapshots.Add(repo.GetJob(job.Id)!.Message);
+            await emit(Saved(album.Key,2,"skipped"));
+            snapshots.Add(repo.GetJob(job.Id)!.Message);
+            await emit(Saved(album.Key,1));
+            snapshots.Add(repo.GetJob(job.Id)!.Message);
+            await emit(Done());
+        });
+        await using var hub=Make(runner);
+        hub.Enable();
+        await hub.Submit(job.Id,"download");
+        Assert.Equal([UserText.DownloadProgress(0,1),UserText.DownloadProgress(0,1),UserText.DownloadProgress(1,1)],snapshots);
+        Assert.Equal("completed",repo.GetJob(job.Id)!.Status);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("missing")]
+    [InlineData("paused")]
+    public async Task AlbumResumeOnlyTransfersTheUnfinishedFile(string interruption)
+    {
+        var job=Job();
+        var album=Item();
+        repo.UpsertItems(job.Id,[album]);
+        string? progress=null;
+        var first=new FixtureRunner(async(_,emit,_)=>{
+            if(interruption=="failed")
+                await emit(new(){Type="receipt",Receipt=new(){ContentKey=album.Key,MediaIndex=2,Status="failed",ErrorCode="transfer_failed"}});
+            await emit(Saved(album.Key,1));
+            progress=repo.GetJob(job.Id)!.Message;
+            await emit(Done(interruption=="paused"?"paused":"completed"));
+        });
+        await using(var hub=Make(first)){hub.Enable();await hub.Submit(job.Id,"download");}
+        Assert.Equal(interruption=="paused"?"paused":"failed",repo.GetJob(job.Id)!.Status);
+        var partial=ResultSummary.From(repo.ListItems(job.Id),repo.ListLatestReceipts(job.Id));
+        Assert.Equal(1,partial.Completed);
+        Assert.Equal(interruption=="paused"?1:0,partial.Pending);
+        Assert.Equal(interruption=="paused"?0:1,partial.Failed);
+        var next=new FixtureRunner(async(_,emit,_)=>{await emit(Saved(album.Key,2));await emit(Done());});
+        await using(var hub=Make(next)){hub.Enable();await hub.Submit(job.Id,"download");}
+        var requested=Assert.Single(Assert.Single(next.Requests).Items!);
+        Assert.Equal(2,Assert.Single(requested.Media).Index);
+        Assert.Equal("completed",repo.GetJob(job.Id)!.Status);
+        var summary=ResultSummary.From(repo.ListItems(job.Id),repo.ListLatestReceipts(job.Id));
+        Assert.Equal((1,1,0,0),(summary.Completed,summary.Skipped,summary.Pending,summary.Failed));
+        Assert.Equal(UserText.DownloadProgress(0,1),progress);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("changed-kind")]
+    [InlineData("worker-rejected")]
+    public async Task PartialAlbumCannotBecomeCompleteByForgettingKnownFiles(string change)
+    {
+        var job=Job();
+        var original=Item();
+        original.MediaResolved=false;
+        repo.UpsertItems(job.Id,[original]);
+        var runner=new FixtureRunner(async(_,emit,_)=>{
+            if(change=="worker-rejected")
+            {
+                await emit(new(){Type="error",Code="media_selection_changed"});
+                await emit(Done("failed"));
+                return;
+            }
+            var refreshed=Item();
+            if(change=="missing")refreshed.Media.RemoveAt(1);
+            else refreshed.Media[1].Kind="image";
+            await emit(new(){Type="item",Item=refreshed});
+            foreach(var asset in refreshed.Media)await emit(Saved(original.Key,asset.Index));
+            await emit(Done());
+        });
+        await using var hub=Make(runner);
+        hub.Enable();
+        await hub.Submit(job.Id,"download");
+        var stored=repo.GetJob(job.Id)!;
+        Assert.Equal("failed",stored.Status);
+        Assert.Equal("media_selection_changed",stored.ReasonCode);
+        var album=Assert.Single(repo.ListItems(job.Id));
+        Assert.False(album.MediaResolved);
+        Assert.Equal(["image","video"],album.Media.Select(m=>m.Kind));
+        Assert.Empty(repo.ListLatestReceipts(job.Id));
+    }
+
+    [Fact]
+    public async Task PartialAlbumMayDiscoverAdditionalFilesOnRefresh()
+    {
+        var job=Job();
+        var card=Item();
+        card.MediaResolved=false;
+        card.Media.RemoveAt(0);
+        repo.UpsertItems(job.Id,[card]);
+        var runner=new FixtureRunner(async(_,emit,_)=>{
+            await emit(new(){Type="item",Item=Item()});
+            await emit(Saved(card.Key,2));
+            await emit(Saved(card.Key,1));
+            await emit(Done());
+        });
+        await using var hub=Make(runner);
+        hub.Enable();
+        await hub.Submit(job.Id,"download");
+        Assert.Equal("completed",repo.GetJob(job.Id)!.Status);
+        var summary=ResultSummary.From(repo.ListItems(job.Id),repo.ListLatestReceipts(job.Id));
+        Assert.Equal((2,2,0),(summary.KnownAssets,summary.Completed,summary.Pending));
+    }
+
     [Fact]
     public async Task StopDuringIncomingReceiptVerificationPausesWithoutPublishingSuccess()
     {

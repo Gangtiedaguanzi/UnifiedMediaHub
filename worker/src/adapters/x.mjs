@@ -230,7 +230,12 @@ export function xAdapter({open=openBrowser,ordinary=ordinaryLogin,session=withEn
       if(privateSource(ctx.request.source)&&!ctx.request.source.accountId)return engineAction(ctx,async()=>{throw new ActionRequired('auth_required','Rescan the private X source to bind its verified account before downloading.');});
       return using(ctx,async(s,cookiePath,cookies,account)=>{
         for(const original of items){
-          const extracted=await extract(s,cookiePath,{...ctx.request.source,kind:'single',url:original.sourceUrl,maxItems:0},account,ctx.diagnostics);
+          // A partial single may have an explicit /photo/N or /video/N mask which
+          // the canonical item URL drops. Recover it from the job before expanding.
+          const source=ctx.request.source.kind==='single' && !original.mediaResolved
+            ? await resolve(ctx.request.source,{signal:ctx.signal})
+            : {...ctx.request.source,kind:'single',url:original.sourceUrl};
+          const extracted=await extract(s,cookiePath,{...source,maxItems:0},account,ctx.diagnostics);
           const reason=xEngineReason(extracted);if(reason)throw new ActionRequired(reason.code);
           const fresh=extracted.items.find(i=>i.contentId===original.contentId);
           if(!fresh)throw new ActionRequired('input_required','The selected X work could not be refreshed.');

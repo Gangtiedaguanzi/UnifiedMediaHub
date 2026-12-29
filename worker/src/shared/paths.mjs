@@ -1,7 +1,7 @@
 import path from "node:path";
 import { mkdir, lstat } from "node:fs/promises";
 export function contentKey(item) {
-  if (!["x", "telegram", "douyin", "xiaohongshu"].includes(item.platform))
+  if (!["x", "telegram", "douyin", "xiaohongshu", "kuaishou"].includes(item.platform))
     throw new Error("invalid_identity");
   const valid = (x) =>
     typeof x === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(x);
@@ -16,7 +16,7 @@ export function contentKey(item) {
       throw new Error("invalid_identity");
     return `telegram:${item.chatId.toLowerCase()}:${item.messageId}`;
   }
-  if (!valid(item.contentId)) throw new Error("invalid_identity");
+  if (!valid(item.contentId) || (item.platform==="kuaishou" && item.contentId.length>64)) throw new Error("invalid_identity");
   return `${item.platform}:${item.contentId}`;
 }
 export function safeSegment(text,maxChars,fallback){

@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import { getEventListeners } from 'node:events';
 
 // Synthetic fixtures only: every browser request is fulfilled locally.
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});
 after(async()=>{await browser?.close();});
 const source={platform:'douyin',kind:'saved',url:'https://www.douyin.com/user/synthetic',accountId:'synthetic'};
 const endpoint='https://www.douyin.com/aweme/v1/web/aweme/listcollection/?sec_user_id=synthetic&max_cursor=0';

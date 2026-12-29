@@ -8,6 +8,42 @@ export function diagnosticPath(raw){
 }
 export function diagnosticEntry(raw){
  if(!raw||typeof raw!=='object')return null;
+ if(Object.hasOwn(raw,'ksView')){
+  if(Object.hasOwn(raw,'ksPage')||Object.hasOwn(raw,'ksStage')||!['last','peak'].includes(raw.ksView))return null;
+  const row={ksView:raw.ksView};
+  for(const key of ['ksPlayers','ksLoaded','ksAreas','ksImages','ksShares','ksOwned','ksOther',
+      'ksPhoto','ksWork','ksCompact','ksVideo','ksItem','ksPermalinks']){
+   if(!Number.isInteger(raw[key])||raw[key]<0||raw[key]>200)return null;
+   row[key]=raw[key];
+  }
+  for(const key of ['ksCanonical','ksText','ksHover']){
+   if(typeof raw[key]!=='boolean')return null;
+   row[key]=raw[key];
+  }
+  if(row.ksLoaded>row.ksPlayers||row.ksOwned>row.ksShares||row.ksOther>row.ksShares||
+     (row.ksView==='last'&&row.ksShares<200&&row.ksOwned+row.ksOther>row.ksShares))return null;
+  return row;
+ }
+ if(Object.hasOwn(raw,'ksPage')){
+  if(Object.hasOwn(raw,'ksStage')||!['loading','busy','ready'].includes(raw.ksPage))return null;
+  const row={ksPage:raw.ksPage};
+  for(const [key,min,max] of [['ksChecks',1,10],['ksElapsedMs',0,60000],['ksOwners',0,200],
+      ['ksLinks',0,200],['ksButtons',0,200],['ksMenus',0,200],['ksUnbound',0,200]]){
+   const value=raw[key];
+   if(!Number.isInteger(value)||value<min||value>max)return null;
+   row[key]=value;
+  }
+  return row;
+ }
+ if(Object.hasOwn(raw,'ksStage')){
+  const {ksStage,ksStartMs,ksWaitMs,ksResponse,ksCommitted,ksRecheck,status}=raw;
+  if(!['before','short','mobile','direct','recheck'].includes(ksStage)||
+     ![ksStartMs,ksWaitMs].every(n=>Number.isInteger(n)&&n>=0&&n<=60000)||
+     typeof ksResponse!=='boolean'||typeof ksCommitted!=='boolean'||
+     ksRecheck!==(ksStage==='recheck')||ksCommitted&&!ksResponse||
+     (ksResponse?(!Number.isInteger(status)||status<100||status>599):Object.hasOwn(raw,'status')))return null;
+  return {ksStage,ksStartMs,ksWaitMs,ksResponse,ksCommitted,ksRecheck,...(ksResponse?{status}:{})};
+ }
  const out={};
  for(const key of ['path','finalPath','snapshotPath']){const value=diagnosticPath(raw[key]);if(value)out[key]=value;}
  if(typeof raw.host==='string'&&/^(?:[a-z0-9-]+\.)*(?:douyinvod\.com|douyinpic\.com|byteimg\.com|xhscdn\.com|twimg\.com|zjcdn\.com)$/.test(raw.host)){

@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ let browser;
 before(async () => {
   browser = await chromium.launch({
     headless: true,
-    executablePath: fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe', import.meta.url)),
+    executablePath: installedForTest().file,
     args: ['--disable-background-networking', '--disable-component-update', '--no-first-run',
       '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND'],
   });

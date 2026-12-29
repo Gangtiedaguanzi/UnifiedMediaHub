@@ -10,7 +10,7 @@ public static class TaskFolders
     {
         var s=job.Source;var bridge=s.Kind=="bridge";
         var kind=bridge?s.Bridge?.ListKind??"bridge":s.Kind;
-        var what=kind switch {"liked"=>"我的喜欢","saved"=>"全部收藏","saved_folder"=>"收藏夹","chat"=>"聊天","topic"=>"话题","profile"=>"作者","single"=>"单条","collection"=>"合集",_=>"下载"};
+        var what=kind switch {"liked"=>"我的喜欢","saved"=>"全部收藏","saved_folder"=>"收藏夹","chat"=>"聊天","topic"=>"话题","profile"=>"作者","single" when s.Platform=="kuaishou"=>"快手单条","single"=>"单条","collection"=>"合集",_=>"下载"};
         var who=kind switch
         {
             "liked" or "saved"=>bridge?s.Bridge?.ViewerName:accountName,

@@ -71,10 +71,25 @@ export function mediaMagic(bytes, kind) {
   );
 }
 
-async function existingHash(filePath, signal) {
+// Some note images are negotiated as WebP despite a .jpg path. Use the
+// verified bytes for the final name, including when linking a prior receipt.
+function imageAsset(item,asset,prefix) {
+  if(item.platform!=='xiaohongshu'||asset.kind!=='image'||!prefix)return asset;
+  const type=prefix.toString('latin1',0,12);
+  let extension;
+  if(type.startsWith('RIFF')&&type.slice(8)==='WEBP')extension='webp';
+  else if(prefix.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')))extension='png';
+  else if(/^GIF8[79]a/.test(type))extension='gif';
+  else if(prefix[0]===255&&prefix[1]===216&&prefix[2]===255)
+    extension=/^jpe?g$/i.test(asset.extension??'')?asset.extension:'jpg';
+  return extension&&extension!==asset.extension?{...asset,extension}:asset;
+}
+
+async function existingHash(filePath, signal, firstBytes) {
   const hash = createHash("sha256");
   let bytes = 0;
   for await (const chunk of createReadStream(filePath, { signal })) {
+    if(firstBytes&&bytes<firstBytes.length)chunk.copy(firstBytes,bytes,0,firstBytes.length-bytes);
     hash.update(chunk);
     bytes += chunk.length;
   }
@@ -90,13 +105,14 @@ export async function tryReuseAsset({root,category='',folder='',item,asset,signa
   try{await rejectLinks(source);if(!(await lstat(source)).isFile())return null;}
   catch(error){if(['ENOENT','ENOTDIR'].includes(error.code)||error.message==='unsafe_link')return null;throw error;}
   if(!/^[a-f0-9]{64}$/i.test(asset.reuseSha256??'')||!Number.isSafeInteger(asset.reuseBytes)||asset.reuseBytes<=0)throw new Error('reuse_changed');
-  const verified=async (file,failure='reuse_changed')=>{
-    await rejectLinks(file);const saved=await existingHash(file,signal);signal?.throwIfAborted();
+  const verified=async (file,failure='reuse_changed',prefix)=>{
+    await rejectLinks(file);const saved=await existingHash(file,signal,prefix);signal?.throwIfAborted();
     if(saved.bytes!==asset.reuseBytes||saved.sha256!==asset.reuseSha256.toLowerCase())throw new Error(failure);
     return saved;
   };
-  await verified(source);
-  const target=path.resolve(root,relativeMediaPath(item,asset,{category,folder,root}));
+  const prefix=item.platform==='xiaohongshu'&&asset.kind==='image'?Buffer.alloc(12):null;
+  await verified(source,'reuse_changed',prefix);
+  const target=path.resolve(root,relativeMediaPath(item,imageAsset(item,asset,prefix),{category,folder,root}));
   await safeDirectory(path.dirname(target));await rejectLinks(target);signal?.throwIfAborted();
   const receipt=async(filePath,status,failure)=>({contentKey:contentKey(item),mediaIndex:asset.index,filePath,...await verified(filePath,failure),status});
   if(path.resolve(source).toLowerCase()===target.toLowerCase()||path.parse(source).root.toLowerCase()!==path.parse(target).root.toLowerCase())return receipt(source,'skipped');
@@ -114,11 +130,26 @@ export const RETRY_DELAY_MS=2000;
 // need more than another minute at that pace gives way to the next line. A small file on a slow line just finishes.
 // While another line is left, 12 s without data also ends this line, and it is not retried.
 export const SLOW_LINE={afterMs:12000,bytesPerSecond:256*1024,remainingMs:60000,idleMs:12000};
+// Neither the worker nor the bridge assembles byte ranges. Only accept a
+// single response that can represent the entire file, then verify its bytes.
+function wholeFileLength(response){
+  const range=response.headers.get('content-range');
+  const length=response.headers.get('content-length');
+  const size=length==null?null:Number(length);
+  if(length!=null&&(!/^\d+$/.test(length)||!Number.isSafeInteger(size)))throw new Error('size_mismatch');
+  if(response.status===200&&range==null)return size;
+  const match=response.status===206&&/^bytes\s+0-(\d+)\/(\d+)$/i.exec(range??'');
+  if(!match)throw new Error('size_mismatch');
+  const total=Number(match[2]);
+  if(!Number.isSafeInteger(total)||total<=0||Number(match[1])!==total-1||
+      (size!=null&&size!==total))throw new Error('size_mismatch');
+  return total;
+}
 export async function downloadAsset(input){
  for(let retry=0;;retry++){
   input.signal?.throwIfAborted();
   try{return await downloadAttempt({...input,attempt:(input.attempt??1)+retry});}
-  catch(error){const serverError=error.httpStatus>=500&&error.httpStatus<=599;if(input.signal?.aborted||(!serverError&&error.message!=='idle_timeout')||retry>=1||input.slowGuard)throw error;if(serverError)await (input.retryDelay??((ms,signal)=>delay(ms,undefined,{signal})))(RETRY_DELAY_MS,input.signal);}
+  catch(error){const serverError=error.httpStatus>=500&&error.httpStatus<=599;if(input.signal?.aborted||error.message==='unexpected_html'||(!serverError&&error.message!=='idle_timeout')||retry>=1||input.slowGuard)throw error;if(serverError)await (input.retryDelay??((ms,signal)=>delay(ms,undefined,{signal})))(RETRY_DELAY_MS,input.signal);}
  }
 }
 async function downloadAttempt({
@@ -138,7 +169,7 @@ async function downloadAttempt({
   if(reused)return reused;
   await preflight({downloadRoot:root,dataRoot},[asset]);
   const checkSpace=rollingSpace(root);
-  const filePath = path.resolve(root, relativeMediaPath(item, asset, {category,folder,root}));
+  let filePath = path.resolve(root, relativeMediaPath(item, asset, {category,folder,root}));
   const relative = path.relative(path.resolve(root), filePath);
   if (relative.startsWith("..") || path.isAbsolute(relative))
     throw new Error("unsafe_path");
@@ -175,15 +206,19 @@ async function downloadAttempt({
       }
       break;
     }
+    const contentType=(response.headers.get("content-type")??"").toLowerCase();
+    // Authentication and rate-limit statuses take precedence over their HTML bodies.
+    // An HTML page cannot be resolved by retrying another CDN for the same file.
+    if(![401,429].includes(response.status)&&contentType.includes('html'))
+      throw Object.assign(new Error('unexpected_html'),{httpStatus:response.status});
     if (!response.ok) {
       const error = new Error("http_error");
       error.httpStatus = response.status;
       throw error;
     }
-    const sizeHeader=Number(response.headers.get("content-length"));
+    const sizeHeader=wholeFileLength(response);
     if(Number.isSafeInteger(sizeHeader)&&sizeHeader>0)await requireSpace(root,sizeHeader);
-    const contentType = response.headers.get("content-type") ?? "";
-    if (contentType.includes("html") || contentType.includes("json"))
+    if (contentType.includes("json"))
       throw new Error("not_media");
     if(dataRoot) owned=await registerOwnedTemp(dataRoot,root,part,'part');
     handle = await openFile(part, "wx", 0o600);
@@ -200,11 +235,14 @@ async function downloadAttempt({
     try{for (;;) {
       const next=await waitForData(()=>iterator.next());if(next.done)break;const chunk=next.value;
       signal?.throwIfAborted();
-      if (first.length < 32)
+      if (first.length < 64) {
         first = Buffer.concat([
           first,
-          Buffer.from(chunk).subarray(0, 32 - first.length),
+          Buffer.from(chunk).subarray(0, 64 - first.length),
         ]);
+        if(/^\s*(?:<!doctype\s+html|<html)(?:[\s>]|$)/i.test(first.toString('utf8')))
+          throw new Error('unexpected_html');
+      }
       await checkSpace(chunk.length);
       await handle.writeFile(chunk);
       hash.update(chunk);
@@ -218,16 +256,23 @@ async function downloadAttempt({
     }finally{await iterator.return?.().catch(()=>{});}
     if (!bytes || !mediaMagic(first, asset.kind))
       throw new Error("invalid_media");
-    const declared = response.headers.get("content-length");
     if (
       (asset.expectedBytes != null && bytes !== asset.expectedBytes) ||
-      (declared && bytes !== Number(declared))
+      (sizeHeader!=null && bytes!==sizeHeader)
     )
       throw new Error("size_mismatch");
     await handle.sync();
     await handle.close();
     handle = null;
     signal?.throwIfAborted();
+    const actual=imageAsset(item,asset,first);
+    if(actual!==asset){
+      const target=path.resolve(root,relativeMediaPath(item,actual,{category,folder,root}));
+      const rel=path.relative(path.resolve(root),target);
+      if(!rel||rel.startsWith('..')||path.isAbsolute(rel))throw new Error('unsafe_path');
+      await safeDirectory(path.dirname(target));
+      filePath=target;
+    }
     await rejectLinks(filePath);
     const sha256 = hash.digest("hex");
     let status = "completed";

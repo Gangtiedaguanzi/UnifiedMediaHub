@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,10 +10,10 @@ import {scanPage} from '../src/shared/scanner.mjs';
 // Every request is fulfilled locally; these exercise Chromium navigation events,
 // not a live platform. The wrapper delays an actual snapshot's delivery while
 // actual page history/document changes occur; it never fabricates snapshot data.
-const executablePath=fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url));
+const executablePath=installedForTest().file;
 const start='https://v.douyin.com/SyntheticOnly/';
 const final='https://www.douyin.com/video/123';
-const modes=['baseline-short','baseline-direct','same-url-initial','same-work-query-initial','other-work-initial','away-back-initial','reload-initial','tab-change-initial','account-change-initial','continuous-same-url','cancel-initial','cancel-recheck'];
+const modes=['baseline-short','baseline-direct','same-url-initial','two-same-url','same-work-query-initial','other-work-initial','away-back-initial','reload-initial','tab-change-initial','account-change-initial','continuous-same-url','cancel-initial','cancel-recheck'];
 for(const mode of modes)test(`initial snapshot: ${mode}`,async()=>{
  const browser=await chromium.launch({executablePath,headless:true});
  try{
@@ -34,7 +35,7 @@ for(const mode of modes)test(`initial snapshot: ${mode}`,async()=>{
    if(fn.name==='sourceTabState'){
     snapshots++;
     const first=snapshots===2&&!mode.startsWith('baseline');
-    if(first||(mode==='continuous-same-url'&&snapshots>2)){
+    if(first||(mode==='two-same-url'&&snapshots===3)||(mode==='continuous-same-url'&&snapshots>2)){
      triggered=true;
      if(mode==='reload-initial')await page.reload({waitUntil:'domcontentloaded'});
      else if(mode==='away-back-initial'){await history('/video/456');await history('/video/123');}
@@ -57,7 +58,7 @@ for(const mode of modes)test(`initial snapshot: ${mode}`,async()=>{
    else result=await run();
   }finally{clearTimeout(deadline);}
   const works=events.filter(e=>e.type==='item').length;
-  if(mode.startsWith('baseline')||mode==='same-url-initial'){
+  if(mode.startsWith('baseline')||mode==='same-url-initial'||mode==='two-same-url'){
    assert.equal(result.status,'completed');assert.equal(works,1);assert.equal(gotos,mode==='baseline-direct'?1:2);
    assert.equal(events.find(e=>e.type==='item').item.contentId,'123');
   }else if(!mode.startsWith('cancel-')){assert.equal(result.reasonCode,mode==='account-change-initial'?'auth_required':'source_changed');assert.equal(works,0);}
@@ -65,7 +66,7 @@ for(const mode of modes)test(`initial snapshot: ${mode}`,async()=>{
   if(mode==='same-url-initial'){assert.equal(sameDocument,true);assert.equal(sameUrl,true);assert.equal(sameTab,true);}
   if(mode==='tab-change-initial')assert.equal(sameTab,false);
   if(mode==='reload-initial')assert.equal(sameDocument,false);
-  if(mode==='continuous-same-url')assert.ok(snapshots<=3,'continuous changes must not retry indefinitely');
+  if(mode==='continuous-same-url')assert.ok(snapshots<=5,'continuous changes must not retry indefinitely');
   if(mode.startsWith('cancel-')){assert.equal(works,0);assert.equal(events.filter(e=>e.type==='needs_action').length,0);}
  }finally{await browser.close();}
 });

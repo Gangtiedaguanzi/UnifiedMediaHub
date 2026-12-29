@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile,readFile,access} from 'node:fs/promises';
@@ -9,7 +10,7 @@ import {xAdapter} from '../src/adapters/x.mjs';
 const repo=fileURLToPath(new URL('../..',import.meta.url));
 const fixture=path.join(repo,'tests/fixtures/CrashHarness/bin/Debug/net10.0/CrashHarness.exe');
 const host=path.join(repo,'.tooling/dotnet/dotnet.exe'),hostArgs=[path.join(path.dirname(fixture),'CrashHarness.dll')];
-const browserExecutable=path.join(repo,'runtime/browsers/chromium-1248/chrome-win64/chrome.exe');
+const browserExecutable=installedForTest().file;
 process.env.DOTNET_ROOT=path.dirname(host); // This test subprocess only; synthetic apphost runtime.
 test('ordinary host resolves to the release-root application executable',()=>assert.equal(ordinaryHostExecutable,path.join(repo,'UnifiedMediaHub.exe')));
 async function exists(file){return access(file).then(()=>true,()=>false);}
@@ -42,9 +43,7 @@ for(const end of ['finish','self-close','timeout','cancel'])test(`ordinary execu
   await waitUntil(()=>f.events.length>0||settled);if(settled)throw (await result).error??new Error('premature completion');
   const args=JSON.parse(await readFile(path.join(f.profile,'args.json'),'utf8'));
   assert.deepEqual(args,ordinaryLoginArgs(f.profile,'https://x.com/i/flow/login'));
-  // The packaged browser's sandboxed network service cannot read its own executable and crashed with no
-  // network in the owned window; it runs unsandboxed, as it does under Playwright. No automation flags.
-  assert.deepEqual(args.slice(1),['--no-first-run','--no-default-browser-check','--disable-features=NetworkServiceSandbox','https://x.com/i/flow/login']);assert.equal(args.length,5);
+  assert.deepEqual(args.slice(1),['--no-first-run','--no-default-browser-check','https://x.com/i/flow/login']);assert.equal(args.length,4);
   assert.equal(args.some(a=>/remote-debugging|enable-automation|disable-blink-features/.test(a)),false);
   await assert.rejects(openBrowser(f.ctx.paths,'x'),/profile_busy/);
   const adapter=xAdapter({session:async(_ctx,_platform,fn)=>fn({})});

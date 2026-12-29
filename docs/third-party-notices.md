@@ -1,20 +1,24 @@
-# 随附组件与对应源码
+﻿# 随附组件与对应源码 · Windows 0.2.0-preview.1
 
-安装目录的 `notices/` 文件夹保留了各组件的授权原文；本文件不把所有组件归为同一种许可证。
+主程序采用 GPL-3.0-only，全文见包根目录 `LICENSE`。各组件保留自己的许可证、声明和归属信息。
 
-|组件|版本|随附材料|
+## 本次构建的源码
+
+免安装包的版本目录下，`notices/UnifiedMediaHub-0.2.0-preview.1-source.zip` 包含主程序、Worker、桥接、引擎补丁、测试和构建说明。直接解压即可阅读。版本标识为 `v0.2.0-preview.1`。源码压缩包的 SHA-256 记录在 `notices/source-index.json`，与桌面程序和 Core 程序集的产品版本后缀一致。安装和构建说明见源码内的 `docs/install.md`。
+
+## 浏览器与桥接
+
+Windows 使用电脑上已安装的 Microsoft Edge 或 Google Chrome，优先 Edge。程序不会附带或自动安装浏览器。相关任务使用独立配置目录。此包仅适用于 Windows x64。
+
+抖音桥接脚本 0.3.7 嵌入 `UnifiedMediaHub.Core.dll`。可读原件位于 `notices/bridge/umh-douyin-bridge.user.js`，校验程序会逐字节核对。脚本采用 GPL-3.0-only，全文见 `bridge/COPYING`。浏览器扩展由用户自行选择安装。jsdom 仅用于开发测试。
+
+| 组件 | 版本 | 随附材料 |
 |---|---|---|
-|.NET / WPF|10.0.13，自包含|发布输出的 LICENSE、ThirdPartyNotices，`notices/dotnet`、`notices/nuget`|
-|Node.js|22.23.3|`runtime/node/LICENSE`|
-|Playwright / playwright-core|1.64.1|包内 LICENSE、NOTICE、ThirdPartyNotices|
-|Chrome for Testing|156.0.8078.4（Playwright chromium-1248）|`notices/browser`：ABOUT 以及该版本 chrome://credits、chrome://terms 的全文|
-|gallery-dl|1.32.20|GPL-2.0-only 原文、官方源码包、发布者 SHA256SUMS 与来源记录（`notices/gallery-dl`）|
-|tdl 修改版|v0.20.4+umh.6|AGPL-3.0、README-UMH、完整对应源码 ZIP（`notices/tdl`，内含构建方法与上游/修改记录）|
-|Telegram 缩略图展开|gotd/td v0.140.0 的小型移植|`worker/THIRD-PARTY-ENGINE-NOTICES.txt` 中的 MIT 原文与 Telegram Desktop（GPL-3.0-or-later）来源说明|
-|Microsoft.Data.Sqlite / SQLitePCLRaw / SQLite|10.0.13 / 2.1.13|NuGet 包内授权（`notices/nuget`）|
+| .NET / WPF | 10.0.13 | `notices/dotnet` 和 `notices/nuget` 内的许可证及声明 |
+| Microsoft.Data.Sqlite / SQLitePCLRaw / SQLite | 10.0.13 / 2.1.13 | `notices/nuget` 内的包元数据与可用授权文本 |
+| Node.js | 22.23.3 | `runtime/node/LICENSE` |
+| Playwright 与 playwright-core | 1.64.1 | 各包内的 LICENSE、NOTICE 和 ThirdPartyNotices |
+| gallery-dl | 1.32.20 | `runtime/engines/gallery-dl/LICENSE`，源码包、校验及来源记录见 `notices/gallery-dl` |
+| 修改版 tdl | v0.20.4+umh.6 | `runtime/engines/tdl/LICENSE`，匹配的源码 ZIP 与构建资料见 `notices/tdl` |
 
-tdl 是明确修改过的版本，不是上游原样二进制。gallery-dl 的发布者 SHA-256 已比对，未验证分离签名。Chrome 的授权文本取自实际随附的浏览器版本，不用 Playwright 的 Apache 授权代替。
-
-各组件的源码地址见 `notices/source-index.json`。抖音 Edge 桥接脚本在源码仓库的 `bridge/` 目录，GPL-3.0-only，不打进安装包；它的测试依赖 jsdom 只用于开发。
-
-本项目自身以 GPL-3.0-only 发布（`engines/tdl` 为 AGPL-3.0）。以上整理不是法律意见。
+Telegram 缩略图头部改用独立生成方案。历史版本的移植及测试样本涉及 gotd/td 和 Telegram Desktop，出处与署名保留在 `worker/THIRD-PARTY-ENGINE-NOTICES.txt`。

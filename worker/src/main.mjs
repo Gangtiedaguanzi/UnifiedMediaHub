@@ -38,9 +38,14 @@ async function start(input) {
     await recoverOwnedTemps(request.paths.dataRoot);
     const { adapters } = await import("./adapters/index.mjs");
     abort.signal.throwIfAborted();
-    const handler = adapters[request.source.platform]?.[request.operation];
+    // The desktop explicitly selects this pass per owned process, outside the wire request.
+    const captionsOnly=process.env.UMH_XHS_TEXT_ONLY==='1';
+    if(captionsOnly&&(request.operation!=='download'||request.source.platform!=='xiaohongshu'))throw new Error('invalid_operation');
+    const handler = adapters[request.source.platform]?.[captionsOnly?'saveCaptions':request.operation];
     if (!handler) throw new Error("unsupported_operation");
     const result = await handler({
+      allowKuaishouReview:request.source.platform==='kuaishou'&&process.env.UMH_KS_REVIEW==='1',
+      kuaishouLayout:request.source.platform==='kuaishou'?process.env.UMH_KS_LAYOUT:undefined,
       request,
       paths: request.paths,
       signal: abort.signal,

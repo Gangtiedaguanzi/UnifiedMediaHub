@@ -1,4 +1,6 @@
-import { barrier } from "./browser.mjs";
+import {noteRedirectChain} from './xhs-note-route.mjs';
+import { documentBlock } from './douyin-source.mjs';
+import { barrier, xhsDocumentBlock } from "./browser.mjs";
 import { sourceIdentity } from "./scanner.mjs";
 
 export class ActionRequired extends Error {
@@ -26,10 +28,14 @@ export async function resolveSource(
   source,
   { signal, timeoutMs = 15000 } = {},
 ) {
+  const xhs=source.platform==='xiaohongshu';
+  const reason=code=>xhs?code:'input_required';
   const start = new URL(source.url);
   const slide=/^\/share\/slides\/(\d+)\/?$/.exec(start.pathname);
   if(source.platform==='douyin'&&['iesdouyin.com','www.iesdouyin.com'].includes(start.hostname)&&slide)return {...source,url:`https://www.douyin.com/note/${slide[1]}`};
   if (!shortHosts[source.platform]?.includes(start.hostname)) return source;
+  const notes=xhs&&source.kind==='single'?noteRedirectChain(start):null;
+  const hostAllowed=u=>allowedHosts[source.platform].includes(u.hostname)||!!notes&&u.hostname==='www.rednote.com';
   let rejected = false,
     navigations = 0;
   // Chromium's Fetch domain reports each redirect hop separately. Playwright's
@@ -49,7 +55,7 @@ export async function resolveSource(
         target.username ||
         target.password ||
         target.port ||
-        !allowedHosts[source.platform].includes(target.hostname))
+        !hostAllowed(target) || rejected || (notes&&!notes.allow(target,event)))
     ) {
       rejected = true;
       await guard
@@ -72,16 +78,18 @@ export async function resolveSource(
   try {
     signal?.throwIfAborted();
     const deadline = Date.now() + timeoutMs;
-    await page.goto(source.url, {
+    const response=await page.goto(source.url, {
       waitUntil: "domcontentloaded",
       timeout: timeoutMs,
     });
+    const restricted=xhs?xhsDocumentBlock(response?.status?.()):documentBlock(response);
+    if(restricted)throw new ActionRequired(restricted,'The short link requires manual attention.');
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
       const current = new URL(page.url());
-      if (rejected || !allowedHosts[source.platform].includes(current.hostname))
+      if (rejected || !hostAllowed(current) || (notes&&!notes.matches(current)))
         throw new ActionRequired(
-          "input_required",
+          reason('xhs_share_redirect'),
           "The short link left its allowed platform; no content was accepted.",
         );
       const blocked = await barrier(page);
@@ -89,7 +97,7 @@ export async function resolveSource(
         throw new ActionRequired(
           ["auth_required", "challenge", "rate_limited"].includes(blocked)
             ? blocked
-            : "input_required",
+            : reason(blocked==='unavailable'?'work_unavailable':'xhs_share_wrong_page'),
           "Short-link resolution requires manual attention.",
         );
       if (!shortHosts[source.platform].includes(current.hostname)) {
@@ -116,23 +124,23 @@ export async function resolveSource(
           !["single", "profile"].includes(source.kind)
         )
           throw new ActionRequired(
-            "input_required",
+            reason('xhs_share_wrong_page'),
             "The short link did not resolve to the requested source type.",
           );
         if(dy&&/^\/share\/slides\/\d+\/?$/.test(current.pathname))return {...final,url:`https://www.douyin.com/note/${identity.work}`};
-        return final;
+        return notes?notes.bind(final):final;
       }
       await page.waitForTimeout(100);
     }
     throw new ActionRequired(
-      "input_required",
+      reason('xhs_share_timeout'),
       "The short link did not resolve within its bounded navigation window.",
     );
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof ActionRequired) throw error;
     throw new ActionRequired(
-      "input_required",
+      reason(rejected?'xhs_share_redirect':error?.name==='TimeoutError'?'xhs_share_timeout':'xhs_share_network'),
       "The short link could not be resolved safely.",
     );
   } finally {

@@ -12,6 +12,34 @@ public sealed class BridgeContinuationTests
  static string RepoFile(string relative){for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir!=null;dir=dir.Parent){var path=Path.Combine(dir.FullName,relative);if(File.Exists(Path.Combine(dir.FullName,"UnifiedMediaHub.sln")))return path;}throw new FileNotFoundException(relative);}
  static int Port(){var l=new TcpListener(IPAddress.Loopback,0);l.Start();var port=((IPEndPoint)l.LocalEndpoint).Port;l.Stop();return port;}
 
+ [Fact]public void BridgeSummarySeparatesSnapshotFromDownloadAndListCompleteness()
+ {
+  var job=Job(Parse(Body(kind:"saved_folder",folder:"Synthetic")),DateTimeOffset.UtcNow);
+  job.Status="completed";job.Completeness="partial";job.ReasonCode=UserText.SafeCode("bridge_snapshot");
+  Assert.Equal("bridge_snapshot",job.ReasonCode);
+  foreach(var total in new[]{20,40,60,80,100,111})
+  {
+   var text=UserText.BridgeSummary(job,total,hasReceipts:false);
+   Assert.Contains("本批已导入",text);Assert.Contains($"{total} 项",text);Assert.Contains("未确认全部",text);
+   Assert.DoesNotContain("已完成",text);Assert.DoesNotContain("126",text);
+  }
+  // A new import may be joined to an open list with older receipts.
+  Assert.Contains("本批已导入",UserText.BridgeSummary(job,111,hasReceipts:true));
+  job.ReasonCode=null;
+  var saved=UserText.BridgeSummary(job,111,hasReceipts:true);
+  Assert.Contains("下载已完成",saved);Assert.Contains("未确认全部",saved);Assert.DoesNotContain("本批已导入",saved);
+  job.Completeness="complete";
+  Assert.DoesNotContain("未确认全部",UserText.BridgeSummary(job,111,hasReceipts:true));
+ }
+ [Theory]
+ [InlineData("downloading")][InlineData("failed")][InlineData("needs_action")][InlineData("paused")][InlineData("scanning")]
+ public void BridgeSummaryPreservesCurrentState(string status)
+ {
+  var job=Job(Parse(Body()),DateTimeOffset.UtcNow);
+  job.Status=status;job.Completeness="unknown";job.ReasonCode="bridge_snapshot";
+  var text=UserText.BridgeSummary(job,20,hasReceipts:false);
+  Assert.Contains(UserText.Status(status),text);Assert.Contains("未确认全部",text);Assert.DoesNotContain("已导入",text);
+ }
  [Fact]public void PayloadCarriesPagePathAndScriptVersion()
  {
   var current=Parse(Body(path:"/user/author-a/"));Assert.Equal("/user/author-a",current.PagePath);Assert.Equal("0.2.0",current.ScriptVersion);
@@ -33,6 +61,53 @@ public sealed class BridgeContinuationTests
   var legacy=Job(first,now);legacy.Source.Bridge!.PagePath=null;Assert.False(BridgeImports.Continues(legacy,first,now));
   var folder=Parse(Body(kind:"saved_folder",folder:"甲"));Assert.False(BridgeImports.Continues(Job(folder,now),Parse(Body(kind:"saved_folder",folder:"乙")),now));
   Assert.True(BridgeImports.Continues(Job(folder,now),Parse(Body(kind:"saved_folder",folder:"甲")),now));
+ }
+ [Fact]public async Task JoinedBatchesKeepTheImportReasonEvenAfterAnEarlierDownload()
+ {
+  var root=Directory.CreateTempSubdirectory("umh-bridge-batches-");
+  try
+  {
+   using var repo=new HubRepository(Path.Combine(root.FullName,"hub.db"));repo.Initialize();
+   var worker=new FixtureRunner(async(request,emit,_)=>{
+    foreach(var entry in request.BridgePayload!.Value.GetProperty("items").EnumerateArray())
+    {
+     var id=entry.GetProperty("hrefId").GetString()!;
+     await emit(new(){Type="item",Item=new(){Platform="douyin",ContentId=id,SourceUrl="https://www.douyin.com/video/"+id,MediaResolved=true,
+      Media=[new(){Index=1,Kind="image",Url="https://p3.douyinpic.com/synthetic.jpg"}]}});
+    }
+    await emit(new(){Type="complete",Status="completed",Completeness="partial",ReasonCode="bridge_snapshot"});
+   });
+   await using var hub=new HubCoordinator(repo,worker,new(){DataRoot=root.FullName,DownloadRoot=root.FullName});hub.Enable();
+   HubJob? open=null;var total=0;
+   foreach(var size in new[]{20,20,20,20,20,11})
+   {
+    var payload=BridgePayload.Parse(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
+     bridgeVersion="1",platform="douyin",listKind="saved_folder",scriptVersion=BridgeUserScript.Version,
+     page=new {path="/user/self",tab="favorite_folder"},folder=new {title="Synthetic",id="91"},
+     items=Enumerable.Range(total+1,size).Select(i=>new {hrefId=i.ToString(),aweme=new {awemeId=i.ToString()}})
+    }));
+    var joined=BridgeImports.Continues(open,payload,DateTimeOffset.UtcNow);
+    Assert.Equal(total>0,joined);
+    open??=repo.CreateJob(BridgeImports.Source(payload,null),root.FullName);
+    await hub.ImportBridgeAsync(open.Id,payload.Value);
+    total+=size;
+    Assert.Equal(total,repo.ListItems(open.Id).Count);
+    BridgeImports.RecordBatch(repo,repo.GetJob(open.Id)!,payload,total,joined);
+    open=repo.GetJob(open.Id)!;
+    Assert.Equal(total,open.Source.Bridge!.ItemCount);
+    Assert.Equal("bridge_snapshot",open.ReasonCode);
+    var summary=UserText.BridgeSummary(open,total,repo.ListLatestReceipts(open.Id).Count>0);
+    Assert.Contains("本批已导入",summary);Assert.Contains("未确认全部",summary);
+    if(total==40)
+    {
+     repo.RecordReceipt(open.Id,new(){ContentKey="douyin:1",MediaIndex=1,FilePath=Path.Combine(root.FullName,"synthetic.jpg"),Status="completed"});
+     repo.UpdateJob(open.Id,"completed",clearReason:true);
+     open=repo.GetJob(open.Id)!;
+     Assert.Contains("下载已完成",UserText.BridgeSummary(open,total,repo.ListLatestReceipts(open.Id).Count>0));
+    }
+   }
+  }
+  finally{root.Delete(true);}
  }
  [Fact]public void JoinedListCountsAllItsWorks()
  {

@@ -11,9 +11,13 @@ Engines are external executables, launched only for explicit operations:
   artifacts/third-party/tdl. The modified engine source and license are separate
   from this Node adapter; never describe the fork as upstream byte-identical.
 
-Small Telegram stripped-thumbnail port:
-worker/src/shared/telegram-thumbnails.mjs and telegram-jpeg-header.mjs use the
-623-byte header/expansion from gotd/td v0.140.0 telegram/thumbnail/thumbnail.go:
+Telegram inline JPEGs in this experimental build:
+stripped-jpeg.mjs and marker-data.mjs reconstruct JFIF sections from a synthetic
+image encoded with Pillow 13.0.0 and libjpeg-turbo 3.2.0 (development tools only).
+See labs/v0.2/spec-prototype/generate.py and PROVENANCE.md in the lab source.
+Format reference: https://core.telegram.org/api/files#stripped-thumbnails
+Historical code and compatibility test credit, retained for provenance:
+The earlier 623-byte header and stripped expansion used gotd/td v0.140.0:
 https://github.com/gotd/td/blob/v0.140.0/telegram/thumbnail/thumbnail.go
 The public 28-byte golden fixture is from the same version's thumbnail_test.go.
 Copyright (c) 2020 Aleksandr Razumov; MIT license reproduced below.

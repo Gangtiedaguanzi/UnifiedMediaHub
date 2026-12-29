@@ -1,118 +1,44 @@
-# 安装
+# 安装与更新
 
-## 最简单：下载免安装版
+## Windows x64 免安装版
 
-1. 打开 [Releases 页面](https://github.com/Gangtiedaguanzi/UnifiedMediaHub/releases/latest)，下载 `UnifiedMediaHub-<版本号>-win-x64.zip`（约 330 MB）。
-2. 解压到你自己的文件夹（例如“文档”或 D 盘），不要放进 `C:\Program Files`。
-3. 双击 **「双击启动.cmd」**。第一次打开如果 Windows 提示“已保护你的电脑”，点“更多信息 → 仍要运行”（程序没有数字签名）。
-
-登录信息和下载历史保存在这个文件夹的 `data` 子文件夹里，不要发给别人。卸载就是关闭程序后删除整个文件夹。
-
-升级：在程序的“设置 → 版本更新”里点 **检查更新**，有新版本就点 **下载并安装**。新版本会放进这个文件夹 `releases` 里的一个新文件夹，`data` 不动，旧版本也保留着。详见 [使用说明](usage.md#更新与回退)。也可以手动升级：解压新版本，把旧文件夹的 `data` 复制过去，再用新文件夹的「双击启动.cmd」打开。
-
-下面是从源码构建的方法，只有想自己编译时才需要。
-
-## 需要什么
-
-- Windows 10（1803 或更新）或 Windows 11，64 位。
-- 项目所在磁盘至少 6 GB 可用空间（运行组件约 2 GB，构建缓存另计）。
-- 能访问 nodejs.org、microsoft.com、codeberg.org、github.com、npm 和 Playwright 下载站的网络。
-- 要用抖音功能的话，还需要 Microsoft Edge 和 Tampermonkey 扩展。
-
-## 第一步：取得源码
-
-任选一种：
-
-- 有 git：
-  ```powershell
-  git clone https://github.com/Gangtiedaguanzi/UnifiedMediaHub.git
-  cd UnifiedMediaHub
-  ```
-- 没有 git：在 GitHub 页面点 **Code → Download ZIP**，解压到任意文件夹（例如 `D:\src\UnifiedMediaHub`），再在这个文件夹里打开 PowerShell。
-
-## 第二步：运行一键安装
+1. 从[发布页](https://github.com/Gangtiedaguanzi/UnifiedMediaHub/releases)选择本版的 `UnifiedMediaHub-0.2.0-preview.1-win-x64.zip`。在 PowerShell 运行下方命令，与发布页列出的 SHA-256 逐位比较。摘要不同或安全软件发出未确认的告警时，请停止。
+2. 解压到一个新的可写文件夹。保留文件夹层级，双击根目录下的 `双击启动.cmd`。请勿直接在压缩包里运行。
+3. 打开右上角总开关，按[新手教程](getting-started.md)尝试一条有权保存的作品。账号登录、扫码、扩展安装和配对由本人操作。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1
+Get-FileHash -LiteralPath .\UnifiedMediaHub-0.2.0-preview.1-win-x64.zip -Algorithm SHA256
 ```
 
-它会依次：
+这个包适用于 Windows 10/11 x64，包含 .NET 和下载组件。需要网页的任务使用本机已有的 Edge 或 Chrome。没有兼容浏览器时，相应功能不可用。抖音桥接另需用户脚本扩展。请勿把包含个人数据的文件夹提供给其他人。
 
-1. 下载固定版本的运行组件（见下表），每个文件都先核对 SHA-256，不一致就停止。
-2. 用 lock 文件安装 npm 依赖，用 Playwright 安装固定版本的 Chromium。
-3. 构建程序，装到安装目录，并创建快捷方式 `统一媒体管理器.lnk`。
+## 从旧版更新
 
-第一次运行需要下载约 700 MB，一般 10～30 分钟。中途失败可以直接重新运行，已完成的部分会跳过。
+- 有正在运行或排队的任务时，先等待或暂停。备份原安装目录和数据，再用“设置”里的版本更新。只有发布页提供了新版本，程序才会列出它。
+- 需要手动升级或恢复旧版本时，参阅[使用说明](usage.md)中的版本更新步骤。保留旧版本和更新前的数据备份，不要用新包覆盖原目录。
+- 不再使用时退出程序。请先确认下载文件、账号和历史记录的保留需求，再决定是否移除对应目录。
 
-`-ExecutionPolicy Bypass` 只对这一次命令有效，不改系统设置。
+## 从随包源码构建
 
-### 常用参数
+版本目录中的 `notices/UnifiedMediaHub-0.2.0-preview.1-source.zip` 是对应源码。保留其原始文件用于核对摘要。将源码解压到新的工作目录。使用 PowerShell 7 和项目固定的 .NET SDK 10.0.402、Node.js 22.23.3。组件与 SHA-256 见 `scripts/runtime-manifest.json`。旧版 `setup.ps1` 的安装流程不适用于此版本。
 
-| 参数 | 作用 |
-|---|---|
-| `-InstallRoot <文件夹>` | 安装位置。默认 `%LOCALAPPDATA%\Programs\UnifiedMediaHub` |
-| `-RunTests` | 构建后先跑全部离线测试 |
-| `-PrepareOnly` | 只准备运行组件，不构建、不安装 |
-| `-SkipInstall` | 准备并构建，但不安装 |
-| `-BuildTdl` | 不下载预编译的 tdl，用 Go 从源码构建（需要 PowerShell 7） |
-
-### 下载了什么
-
-固定版本和哈希写在 [scripts/runtime-manifest.json](../scripts/runtime-manifest.json)。
-
-| 组件 | 来源 | 放到 |
-|---|---|---|
-| .NET SDK 10.0.402（只用于构建） | builds.dotnet.microsoft.com | `.tooling\dotnet` |
-| Node.js 22.23.3 | nodejs.org | `runtime\node` |
-| gallery-dl 1.32.20 及其源码包 | codeberg.org/mikf/gallery-dl | `runtime\engines\gallery-dl` |
-| 修改版 tdl v0.20.4+umh.6 及其源码包 | 本仓库的 GitHub Release（源码在 `engines/tdl`） | `runtime\engines\tdl` |
-| npm 依赖（playwright 1.64.1；测试用 jsdom） | npm 官方源，按 lock 文件 | `worker\node_modules`、`bridge\node_modules` |
-| Chrome for Testing 156.0.8078.4 | Playwright 官方下载站 | `runtime\browsers` |
-| NuGet 包 | nuget.org | `.cache\nuget` |
-
-所有东西都放在项目文件夹里，不装系统服务、全局依赖、启动项或计划任务。
-
-## 第三步：打开程序
-
-从安装目录里的 `统一媒体管理器.lnk` 打开（可以自己复制一份到桌面）。接下来按 [新手教程](getting-started.md) 登录和下载。
-
-## 让 AI 助手代为安装
-
-可以让 Claude Code、Codex、ChatGPT 等能在你电脑上执行命令的 AI 助手代为安装。把下面这段话发给它：
-
-> 请在我的 Windows 电脑上安装 https://github.com/Gangtiedaguanzi/UnifiedMediaHub 。先阅读仓库里的 AGENTS.md 和 docs/install.md，然后克隆仓库并运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -RunTests`。不要替我登录任何账号，不要读取安装目录下的 data 文件夹。完成后告诉我快捷方式在哪里，再按 docs/getting-started.md 一步一步带我完成登录和抖音桥接配置。
-
-以后程序出了问题，可以对它说：
-
-> 统一媒体管理器出了问题：（把提示文字原样贴在这里）。请按仓库 AGENTS.md 里“When something goes wrong”一节排查和修复，修完跑两套测试并重新安装。不要读取 data 文件夹，需要诊断信息时让我从程序里导出脱敏报告。
-
-登录、扫码和输入密码都要你自己来做。
-
-## 更新
-
-从源码安装的版本（版本号以 `local-` 开头）不能在程序里更新，请用下面的命令。下载的免安装版请用程序里的“设置 → 版本更新”。
+在项目的 `.tooling/dotnet` 准备 SDK，在 `runtime/node` 准备 Node 和 npm，按 `worker` 与 `bridge` 目录的锁文件分别执行 `npm ci --ignore-scripts`。构建命令如下。
 
 ```powershell
-git pull
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -InstallRoot <原来的安装目录>
+$env:DOTNET_CLI_HOME = "$PWD\.cache\dotnet-home"
+$env:NUGET_PACKAGES = "$PWD\.cache\nuget"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$version = '0.2.0-preview.1'
+$zip = "artifacts/preview-source/UnifiedMediaHub-$version-source.zip"
+# 将随包提供、未经修改的源码压缩包放在上面的位置。核对 notices/source-index.json。
+$revision = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+.\.tooling\dotnet\dotnet.exe publish src/UnifiedMediaHub.App/UnifiedMediaHub.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false "-p:Version=$version" "-p:SourceRevisionId=$revision" "-p:PathMap=$PWD=/_/UnifiedMediaHub" -o artifacts/current-app
 ```
 
-新版本装在 `<安装目录>\releases\<新版本号>`，快捷方式会切到新版本；`data` 文件夹（账号和历史）保持不变。回退方法见 [使用说明](usage.md#更新与回退)。
+在核对过的同版本免安装包内，`runtime/engines` 包含 gallery-dl 和修改版 tdl，`runtime/node` 含 Node。可按原相对路径放入构建目录。将程序版本目录下的 `notices/gallery-dl` 和 `notices/tdl` 分别复制到构建目录中的 `artifacts/third-party/gallery-dl` 和 `artifacts/third-party/tdl`。上游版本、修改记录及许可证见[随附组件](third-party-notices.md)。在准备好上述材料后，于源码根目录运行：
 
-## 卸载
+```powershell
+.\scripts\package.ps1 -Version $version -PreviewSourceSha256 $revision -InstallRoot artifacts/preview-install
+```
 
-1. 关闭程序。
-2. 删除安装目录。**注意：其中的 `data` 文件夹保存了你的账号登录和下载历史，删除后无法恢复。**
-3. 删除项目文件夹（源码和运行组件）。
-
-下载的媒体文件在你设置的下载位置，不会被删除。
-
-## 常见问题
-
-| 现象 | 处理 |
-|---|---|
-| 某个文件下载失败 | 检查网络后重新运行；已下载的会跳过 |
-| 提示 SHA-256 不符 | 文件被篡改或下载不完整，脚本已删除它。重新运行；仍然不符请到 GitHub 反馈 |
-| 杀毒软件拦截 gallery-dl.exe 或 tdl.exe | 两者都是开源下载工具，哈希与官方发布一致。是否放行由你决定 |
-| 提示找不到 tar.exe | Windows 版本太旧，需要 Windows 10 1803 或更新 |
-| 提示没有配置 tdl 发布地址 | 加 `-BuildTdl` 从源码构建（需要 PowerShell 7） |
+产物位于 `artifacts/preview-install/releases/0.2.0-preview.1`。该操作不会切换在用版本。修改任意源码后，需要用对应的新源码包与新版本标识重新组装，不应继续使用之前的摘要。

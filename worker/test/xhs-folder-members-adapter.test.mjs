@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import {chromium} from 'playwright';
 import {browserAdapter} from '../src/shared/browser-adapter.mjs';
 
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url)),args:['--disable-background-networking','--no-first-run','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file,args:['--disable-background-networking','--no-first-run','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
 after(async()=>{await browser?.close();});
 const source={platform:'xiaohongshu',kind:'saved_folder',accountId:'synthetic-owner',folderId:'synthetic-board',url:'https://www.xiaohongshu.com/user/profile/synthetic-owner?tab=fav',maxItems:2};
 

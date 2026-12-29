@@ -94,7 +94,11 @@ foreach ($pin in $pins) { if ((Get-FileHash (Join-Path $TdlSource $pin)).Hash -n
 $smoke = Join-Path $TdlRoot ('.cache/tdl-smoke-' + [guid]::NewGuid().ToString('N'))
 $exe = Join-Path $out 'tdl.exe'
 $versionSmoke=InvokeTdlSmoke @('version')
-if($versionSmoke.exitCode -ne 0 -or ($versionSmoke.stdout+$versionSmoke.stderr) -notmatch 'v?0\.20\.4\+umh\.5'){throw 'Version smoke failed'}
+if($versionSmoke.exitCode -ne 0 -or
+   @((($versionSmoke.stdout + [Environment]::NewLine + $versionSmoke.stderr) -split '\r?\n') |
+       Where-Object { $_.Trim().StartsWith('Version:') } | ForEach-Object { $_.Trim() }) -join '' -cne ('Version: ' + $meta.forkVersion)){
+    throw 'Version smoke failed'
+}
 foreach ($sub in @(@('umh','login','--help'),@('umh','login-qr','--help'),@('umh','identity','--help'),@('umh','chats','--help'),@('download','--help'),@('chat','export','--help'))) {
     $helpSmoke=InvokeTdlSmoke $sub
     if ($helpSmoke.exitCode -ne 0) { throw 'Help smoke failed' }

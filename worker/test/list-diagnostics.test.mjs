@@ -1,6 +1,7 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';
 import {scanPage} from '../src/shared/scanner.mjs';import {tabSnapshot} from '../src/shared/browser.mjs';import {DiagnosticCollector} from '../src/shared/diagnostics.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 const subject='SECRET_SUBJECT',cursor='987654321987',source={platform:'douyin',kind:'liked',url:`https://www.douyin.com/user/${subject}`,accountId:subject};
 const tabs=selected=>`<body><div role="tablist">${[['profile','作品'],['liked','喜欢'],['saved','收藏']].map(([key,label])=>`<button id="${key}" role="tab" aria-selected="${key===selected}">${label}</button>`).join('')}</div><div role="tabpanel"></div>`;
 const body={status_code:0,aweme_list:[{aweme_id:'123000111',desc:'SECRET_TITLE'}],has_more:0,max_cursor:cursor};

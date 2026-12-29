@@ -15,6 +15,18 @@ export function validateBridge(p){
 }
 export async function importBridge(ctx){
  if(ctx.request.source.platform!=='douyin'||ctx.request.source.kind!=='bridge')throw new Error('invalid_bridge');const payload=validateBridge(ctx.request.bridgePayload);
- for(const {hrefId,aweme,oversized} of payload.items){ctx.signal.throwIfAborted();let item=oversized?null:normalizeDouyin(aweme);if(!item||item.contentId!==hrefId||!item.mediaResolved||item.media.some(a=>!safeBridgeMedia(a.url))||Buffer.byteLength(JSON.stringify(item))>MAX_BRIDGE_ITEM_LINE-1024)item={key:'douyin:'+hrefId,platform:'douyin',contentId:hrefId,sourceUrl:'https://www.douyin.com/video/'+hrefId,title:oversized?'过大，暂不支持':'需要在 Edge 重新发送',media:[],mediaResolved:false,selected:false};if(item.thumbnailUrl&&!safeBridgeThumbnail(item.thumbnailUrl))item.thumbnailUrl=null;await ctx.emit('item',{item});}
+ for(const {hrefId,aweme,oversized} of payload.items){
+  ctx.signal.throwIfAborted();
+  let item=oversized?null:normalizeDouyin(aweme);
+  if(!item||item.contentId!==hrefId||!item.mediaResolved||item.media.some(a=>!safeBridgeMedia(a.url))||
+     Buffer.byteLength(JSON.stringify(item))>MAX_BRIDGE_ITEM_LINE-1024){
+   // Keep the normalized note route only for a verified match, never raw input.
+   const sourceUrl=item?.contentId===hrefId?item.sourceUrl:'https://www.douyin.com/video/'+hrefId;
+   item={key:'douyin:'+hrefId,platform:'douyin',contentId:hrefId,sourceUrl,
+    title:oversized?'过大，暂不支持':'需要在 Edge 重新发送',media:[],mediaResolved:false,selected:false};
+  }
+  if(item.thumbnailUrl&&!safeBridgeThumbnail(item.thumbnailUrl))item.thumbnailUrl=null;
+  await ctx.emit('item',{item});
+ }
  return {status:'completed',completeness:'partial',reasonCode:'bridge_snapshot'};
 }

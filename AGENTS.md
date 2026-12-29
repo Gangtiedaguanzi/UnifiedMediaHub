@@ -4,13 +4,7 @@ This file tells an AI agent (Claude Code, Codex, ChatGPT with a shell, etc.) how
 
 ## Installing for a user
 
-1. Clone the repository, or use the folder the user already downloaded.
-2. Run from the repository root:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -RunTests
-   ```
-   Add `-InstallRoot <folder>` if the user named an install location. The script downloads pinned components listed in `scripts/runtime-manifest.json`, checks every SHA-256, builds, installs and creates `统一媒体管理器.lnk` in the install root.
-3. Report the shortcut path and point the user to `docs/getting-started.md`.
+Use the versioned portable Windows x64 ZIP and follow docs/install.md. Verify the published SHA-256 before unpacking into a fresh user-writable folder. Run 双击启动.cmd only when requested. Keep the existing data folder intact. The legacy setup script for earlier versions does not build this preview package.
 
 Rules while installing:
 
@@ -38,7 +32,7 @@ Use the project-local tools, never global ones:
 
 - .NET: `.tooling\dotnet\dotnet.exe`, with `DOTNET_CLI_HOME=.cache\dotnet-home`, `NUGET_PACKAGES=.cache\nuget`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`.
 - Node: `runtime\node\node.exe`; npm: `runtime\node\node.exe runtime\node\npm\package\bin\npm-cli.js`.
-- Browsers: `runtime\browsers`.
+- Browser tasks use an already installed Edge or Chrome with a dedicated profile.
 
 ## Tests
 
@@ -73,7 +67,6 @@ Work through the matching row, then tell the user what you found and what you ch
 
 | Symptom | What to do |
 |---|---|
-| `setup.ps1` stopped while downloading | Check the network and run it again. Finished parts are skipped; downloads are kept in `.cache\downloads`. |
 | "SHA-256 不符" (hash mismatch) | Stop and tell the user. Never edit a hash in `scripts/runtime-manifest.json` to make a download pass, and never switch to another download source. |
 | `npm ci` or NuGet restore fails | Usually network or proxy. Retry; do not change registries without asking the user. |
 | Antivirus removed `gallery-dl.exe` or `tdl.exe` | Tell the user. Both are open-source downloaders whose hashes match the official releases; allowing them is the user's decision. |
@@ -82,12 +75,6 @@ Work through the matching row, then tell the user what you found and what you ch
 | Douyin bridge: no button on the page / cannot connect / token rejected | See the bridge table in `docs/getting-started.md`. Port and token must match between the app's settings and the userscript's "配置配对". |
 | A platform feature stopped working (the site changed) | Ask the user for the sanitized report from 设置 → 维护 → 导出诊断报告; read only that file, never the `data` folder. Reproduce the new page or response shape with synthetic fixtures in `worker/test`, write a failing test, fix the adapter in `worker/src/adapters` or `worker/src/shared`, run both test suites, then reinstall. |
 
-Reinstalling after a code change:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup.ps1 -InstallRoot <the same install folder> -RunTests
-```
-
-This adds a new version under `<install>\releases` and switches the shortcut to it. The `data` folder (accounts, history) is kept. Close the app first.
+See docs/install.md for an isolated developer build. Do not overwrite existing releases.
 
 To share a fix with the project: fork https://github.com/Gangtiedaguanzi/UnifiedMediaHub, commit on a branch and open a pull request. Commits, tests, fixtures and screenshots must not contain account names, links to real posts, IDs, cookies or anything from the user's `data` folder.

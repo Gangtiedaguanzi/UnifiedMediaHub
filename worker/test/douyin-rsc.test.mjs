@@ -1,6 +1,7 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';
 import {readDetail} from '../src/shared/browser.mjs';import {work,ssrDetail,wrapper,rscScript,rscHtml} from './fixtures/synthetic-douyin-rsc.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 async function fixture(t,html){const context=await browser.newContext({serviceWorkers:'block'});t.after(()=>context.close());await context.route('**/*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:html}));const page=await context.newPage();await page.goto(`https://www.douyin.com/note/${work}`,{waitUntil:'domcontentloaded'});return page;}
 test('douyin note RSC row at script188 yields deep detail',async t=>{
  const page=await fixture(t,rscHtml(ssrDetail()));const raw=await readDetail(page,'douyin',work);assert.ok(raw);assert.equal(raw.awemeId,work);assert.equal(raw.images.length,9);assert.equal(raw.awemeType,68);assert.equal(raw.mediaType,2);assert.equal(raw.createTime,1700000000);

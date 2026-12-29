@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ test('parser refuses invalid IDs, conflicting aliases, oversized state and inval
   assert.throws(()=>api.parseXhsFolderDirectory(raw));
 });
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url)),args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file,args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});});
 after(async()=>{await browser?.close();});
 async function fixture(t,{raw=boards,selected=true,redirect=false,missing=false}={}){
  const context=await browser.newContext({serviceWorkers:'block'});t.after(()=>context.close());

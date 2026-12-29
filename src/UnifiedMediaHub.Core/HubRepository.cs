@@ -257,12 +257,17 @@ public sealed class HubRepository : IDisposable
         }
     }
 
+    internal static bool IsDouyinList(SourceRequest? source) =>
+        source is { Platform: "douyin", Kind: "liked" or "saved" or "profile" };
+
     public void UpsertItems(string jobId, IEnumerable<ContentItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
         lock (gate)
         {
-            var bridgeSnapshot=GetJob(jobId)?.Source.Kind=="bridge";
+            var source = GetJob(jobId)?.Source;
+            var listSnapshot = IsDouyinList(source);
+            var singleDouyin = source is { Platform: "douyin", Kind: "single" };
             using var transaction = connection.BeginTransaction();
             foreach (var incoming in items)
             {
@@ -278,7 +283,30 @@ public sealed class HubRepository : IDisposable
                 merged.Selected = true;
                 Execute("INSERT INTO contents(key,data) VALUES($key,$data) ON CONFLICT(key) DO UPDATE SET data=excluded.data", transaction, ("$key", key), ("$data", Serialize(merged)));
                 Execute("INSERT INTO memberships(job_id,content_key,selected) VALUES($job,$key,$selected) ON CONFLICT(job_id,content_key) DO NOTHING", transaction, ("$job", jobId), ("$key", key), ("$selected", incoming.Selected ? 1 : 0));
-                if(bridgeSnapshot){var snapshot=Clone(incoming);snapshot.Key=key;Execute("INSERT INTO bridge_items(job_id,content_key,data) VALUES($job,$key,$data) ON CONFLICT(job_id,content_key) DO UPDATE SET data=excluded.data",transaction,("$job",jobId),("$key",key),("$data",Serialize(snapshot)));}
+                // The global content key is shared, but an ordinary list card must
+                // not inherit another account's resolution or a bridge selection.
+                // Merge retries only with this job's own previous detail. Edge
+                // imports keep replacing their snapshot on each explicit send.
+                if (listSnapshot || singleDouyin || source?.Kind == "bridge")
+                {
+                    var snapshot = Clone(incoming);
+                    // A broken single-work detail must never acquire missing
+                    // slots from the global cache. Merge only resolved retries
+                    // with that job's own previously confirmed layout.
+                    if (listSnapshot || (singleDouyin && incoming.MediaResolved))
+                    {
+                        using var previous = Command("SELECT data FROM bridge_items WHERE job_id=$job AND content_key=$key", transaction,
+                            ("$job", jobId), ("$key", key));
+                        if (previous.ExecuteScalar() is string prior)
+                        {
+                            var old = Deserialize<ContentItem>(prior);
+                            if (listSnapshot || old.MediaResolved) snapshot = Merge(old, incoming);
+                        }
+                    }
+                    snapshot.Key = key;
+                    Execute("INSERT INTO bridge_items(job_id,content_key,data) VALUES($job,$key,$data) ON CONFLICT(job_id,content_key) DO UPDATE SET data=excluded.data",
+                        transaction, ("$job", jobId), ("$key", key), ("$data", Serialize(snapshot)));
+                }
             }
             transaction.Commit();
         }
@@ -311,11 +339,51 @@ public sealed class HubRepository : IDisposable
         if (receipt.Status is not ("completed" or "skipped" or "failed")) throw new ArgumentException("Unknown receipt status.", nameof(receipt));
         lock (gate)
         {
+            var kind = CheckedMediaKind(receipt.ContentKey, receipt.MediaKind);
+            if (receipt.MediaKind is null && RequiresMediaKind(receipt.ContentKey))
+                kind = ResolvedKind(receipt.ContentKey, receipt.MediaIndex, jobId);
             Execute("""
                 INSERT INTO receipts(job_id,content_key,media_index,file_path,data,updated_at) VALUES($job,$key,$index,$path,$data,$updated)
                 ON CONFLICT(job_id,content_key,media_index,file_path) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at
-                """, null, ("$job", jobId), ("$key", receipt.ContentKey), ("$index", receipt.MediaIndex), ("$path", receipt.FilePath), ("$data", Serialize(receipt)), ("$updated", Now()));
+                """, null, ("$job", jobId), ("$key", receipt.ContentKey), ("$index", receipt.MediaIndex), ("$path", receipt.FilePath), ("$data", ReceiptJson(receipt, kind)), ("$updated", Now()));
         }
+    }
+
+    internal static bool RequiresMediaKind(string key) => key.StartsWith("xiaohongshu:", StringComparison.Ordinal)
+        || key.StartsWith("douyin:", StringComparison.Ordinal)
+        || key.StartsWith("kuaishou:", StringComparison.Ordinal);
+    private static string? CheckedMediaKind(string key, string? kind) =>
+        RequiresMediaKind(key) && kind is "image" or "video" ? kind : null;
+
+    // Save the host's evidence inside the local JSON only. A later scan cannot
+    // retroactively tell us the kind of an old untyped receipt.
+    private static string ReceiptJson(DownloadReceipt receipt, string? kind)
+    {
+        if (kind is null) return Serialize(receipt);
+        var data = JsonSerializer.SerializeToNode(receipt, HubJson.Options)!.AsObject();
+        data["mediaKind"] = kind;
+        return data.ToJsonString(HubJson.Options);
+    }
+
+    private static DownloadReceipt ReadReceipt(string json)
+    {
+        using var data = JsonDocument.Parse(json);
+        var receipt = data.Deserialize<DownloadReceipt>(HubJson.Options)
+            ?? throw new InvalidDataException("Missing persisted receipt.");
+        if (data.RootElement.TryGetProperty("mediaKind", out var kind) && kind.ValueKind == JsonValueKind.String)
+            receipt.MediaKind = CheckedMediaKind(receipt.ContentKey, kind.GetString());
+        return receipt;
+    }
+
+    private string? ResolvedKind(string key, int index, string? jobId = null)
+    {
+        using var query = Command("""
+            SELECT json_extract(m.value,'$.kind') FROM contents c
+            LEFT JOIN bridge_items b ON b.content_key=c.key AND b.job_id=$job,
+                json_each(COALESCE(b.data,c.data),'$.media') m
+            WHERE c.key=$key AND json_extract(COALESCE(b.data,c.data),'$.mediaResolved')=1 AND json_extract(m.value,'$.index')=$idx
+            """, null, ("$key", key), ("$idx", index), ("$job", jobId));
+        return CheckedMediaKind(key, query.ExecuteScalar() as string);
     }
 
     public IReadOnlyList<DownloadReceipt> ListReceipts(string jobId)
@@ -325,43 +393,77 @@ public sealed class HubRepository : IDisposable
             using var command = Command("SELECT data FROM receipts WHERE job_id=$job ORDER BY content_key,media_index,file_path", null, ("$job", jobId));
             using var reader = command.ExecuteReader();
             var receipts = new List<DownloadReceipt>();
-            while (reader.Read()) receipts.Add(Deserialize<DownloadReceipt>(reader.GetString(0)));
+            while (reader.Read()) receipts.Add(ReadReceipt(reader.GetString(0)));
             return receipts;
         }
     }
     public IReadOnlyList<DownloadReceipt> FindDigestCandidates(string sha256,long bytes)
     {
-        lock(gate){using var command=Command("SELECT data FROM receipts WHERE lower(json_extract(data,'$.sha256'))=$hash AND json_extract(data,'$.bytes')=$bytes GROUP BY content_key,media_index,file_path ORDER BY updated_at DESC",null,("$hash",sha256.ToLowerInvariant()),("$bytes",bytes));using var reader=command.ExecuteReader();var list=new List<DownloadReceipt>();while(reader.Read())list.Add(Deserialize<DownloadReceipt>(reader.GetString(0)));return list;}
+        lock(gate){using var command=Command("SELECT data FROM receipts WHERE lower(json_extract(data,'$.sha256'))=$hash AND json_extract(data,'$.bytes')=$bytes GROUP BY content_key,media_index,file_path ORDER BY updated_at DESC",null,("$hash",sha256.ToLowerInvariant()),("$bytes",bytes));using var reader=command.ExecuteReader();var list=new List<DownloadReceipt>();while(reader.Read())list.Add(ReadReceipt(reader.GetString(0)));return list;}
+    }
+
+    // Metadata only. Never open a candidate file while holding the repository lock.
+    internal IReadOnlyList<DownloadReceipt> SavedReceiptCandidates(string contentKey, int index)
+    {
+        lock (gate)
+        {
+            using var command = Command("SELECT data FROM receipts WHERE content_key=$key AND media_index=$index ORDER BY updated_at DESC,rowid DESC", null, ("$key", contentKey), ("$index", index));
+            using var reader = command.ExecuteReader();
+            var candidates=new List<DownloadReceipt>();
+            while (reader.Read())
+            {
+                var receipt = ReadReceipt(reader.GetString(0));
+                if (receipt.Status is not ("completed" or "skipped") || receipt.Bytes <= 0) continue;
+                candidates.Add(receipt);
+            }
+            return candidates;
+        }
     }
 
     public DownloadReceipt? FindVerifiedReceipt(string contentKey, int index)
     {
-        lock (gate)
+        string? expectedKind = null;
+        if (RequiresMediaKind(contentKey))
         {
-            using var command = Command("SELECT data FROM receipts WHERE content_key=$key AND media_index=$index ORDER BY updated_at DESC", null, ("$key", contentKey), ("$index", index));
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                var receipt = Deserialize<DownloadReceipt>(reader.GetString(0));
-                if (receipt.Status is not ("completed" or "skipped") || receipt.Bytes <= 0) continue;
-                try
-                {
-                    var file = new FileInfo(receipt.FilePath);
-                    if (file.Exists && file.Length == receipt.Bytes) return receipt;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { /* Unreadable files cannot justify skipping a download. */ }
-            }
-            return null;
+            lock (gate) expectedKind = ResolvedKind(contentKey, index);
+            if (expectedKind is null) return null;
         }
+        foreach(var receipt in SavedReceiptCandidates(contentKey,index))
+        {
+            if (expectedKind is not null && expectedKind != receipt.MediaKind) continue;
+            try
+            {
+                var file = new FileInfo(receipt.FilePath);
+                if (file.Exists && file.Length == receipt.Bytes) return receipt;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { /* Unreadable files cannot justify skipping a download. */ }
+        }
+        return null;
     }
 
     public IReadOnlyList<DownloadReceipt> ListLatestReceipts(string jobId)
     {
         lock(gate)
         {
-            using var command=Command("SELECT data FROM (SELECT data,ROW_NUMBER() OVER(PARTITION BY content_key,media_index ORDER BY updated_at DESC,rowid DESC) AS rank FROM receipts WHERE job_id=$job) WHERE rank=1",null,("$job",jobId));
+            // Match before ranking: a newer video receipt must not hide a valid image.
+            using var command=Command("""
+                SELECT data FROM (
+                    SELECT r.data, ROW_NUMBER() OVER(PARTITION BY r.content_key,r.media_index ORDER BY r.updated_at DESC,r.rowid DESC) AS rank
+                    FROM receipts r WHERE r.job_id=$job AND (
+                        (r.content_key NOT GLOB 'xiaohongshu:*' AND r.content_key NOT GLOB 'kuaishou:*' AND r.content_key NOT GLOB 'douyin:*') OR
+                        (r.content_key,r.media_index,json_extract(r.data,'$.mediaKind')) IN (
+                            SELECT c.key,json_extract(m.value,'$.index'),json_extract(m.value,'$.kind')
+                            FROM memberships j JOIN contents c ON c.key=j.content_key
+                            LEFT JOIN bridge_items b ON b.job_id=j.job_id AND b.content_key=j.content_key,
+                                json_each(COALESCE(b.data,c.data),'$.media') m
+                            WHERE j.job_id=$job AND (j.content_key GLOB 'xiaohongshu:*' OR j.content_key GLOB 'kuaishou:*' OR j.content_key GLOB 'douyin:*')
+                                AND json_extract(m.value,'$.kind') IN ('image','video')
+                        )
+                    )
+                ) WHERE rank=1
+                """,null,("$job",jobId));
             using var reader=command.ExecuteReader();var results=new List<DownloadReceipt>();
-            while(reader.Read())results.Add(Deserialize<DownloadReceipt>(reader.GetString(0)));return results;
+            while(reader.Read())results.Add(ReadReceipt(reader.GetString(0)));return results;
         }
     }
 
@@ -384,6 +486,12 @@ public sealed class HubRepository : IDisposable
         result.CreatedAt ??= existing.CreatedAt;
         result.ThumbnailUrl ??= existing.ThumbnailUrl;
         var merged = existing.Media.ToDictionary(m => m.Index, Clone);
+        // An XHS main video can move from slot 1 to N+1 when stills appear.
+        // A contradictory layout invalidates the old slot map. A same-kind
+        // partial retry, however, may legitimately omit already saved slots.
+        if (incoming.Platform is "xiaohongshu" or "kuaishou" or "douyin" && result.Media.Any(m =>
+            merged.TryGetValue(m.Index, out var old) && m.Kind != old.Kind))
+            return result;
         foreach (var asset in result.Media)
         {
             if (merged.TryGetValue(asset.Index, out var old))

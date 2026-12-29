@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ import { browserAdapter } from '../src/shared/browser-adapter.mjs';
 
 // All requests are fulfilled locally. These prove lifecycle behavior, not live support.
 let browser;
-before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});
+before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});
 after(async()=>{await browser?.close();});
 const source={platform:'xiaohongshu',kind:'saved',url:'https://www.xiaohongshu.com/user/profile/owner?tab=fav',accountId:'owner'};
 const route='/api/sns/web/v2/note/collect/page';

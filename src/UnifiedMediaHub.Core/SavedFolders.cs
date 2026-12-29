@@ -12,6 +12,7 @@ public sealed class WorkerFolder
 public static class SavedFolders
 {
     public const int Limit=50;
+    public const int MaxBoardItems=1000;
     public static int DirectoryLimit(SourceRequest source)=>Math.Min(source.MaxItems>0?source.MaxItems:Limit,Limit);
     public static bool ValidId(string? id)=>id is {Length:>=1 and <=128} && id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '_' or '-');
     public static void Validate(WorkerFolder? folder)
@@ -34,7 +35,7 @@ public static class SavedFolders
     public static SourceRequest Select(SourceRequest directory,WorkerFolder folder,int maxItems=Limit)
     {
         ValidateDirectory(directory);Validate(folder);
-        if(maxItems<1 || maxItems>10000)throw new ArgumentOutOfRangeException(nameof(maxItems));
+        if(maxItems<1 || maxItems>(directory.Platform=="xiaohongshu"?MaxBoardItems:10000))throw new ArgumentOutOfRangeException(nameof(maxItems));
         return new(){Platform=directory.Platform,Kind="saved_folder",Url=directory.Url,AccountId=directory.AccountId,FolderId=folder.Id,Label=folder.Title,MaxItems=maxItems};
     }
 }

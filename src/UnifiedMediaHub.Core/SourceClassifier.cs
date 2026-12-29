@@ -22,7 +22,14 @@ public static class SourceClassifier
             return false;
         }
         var url = matches[0].Value.TrimEnd('。', '，', '！', '？', '；', '、');
-        return TryClassifyUrl(url, out source, out error);
+        if (!TryClassifyUrl(url, out source, out error)) return false;
+        if (source!.Platform == "kuaishou" && !KuaishouLinks.IsStandalone(text, matches[0].Index, matches[0].Length))
+        {
+            source = null;
+            error = "快手分享文案中的链接有歧义，请单独粘贴作品链接。";
+            return false;
+        }
+        return true;
     }
 
     private static bool TryClassifyUrl(string input, out SourceRequest? source, out string? error)
@@ -32,6 +39,8 @@ public static class SourceClassifier
         if (!Uri.TryCreate(input?.Trim(), UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("https" or "http") || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) return false;
         var host = uri.IdnHost.ToLowerInvariant();
+        if (host is "www.kuaishou.com" or "v.kuaishou.com")
+            return KuaishouLinks.TryClassify(input!, host, out source, out error);
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
         if (parts.Any(p => p.Contains('/') || p.Contains('\\') || p is "." or "..")) return false;
         var result = new SourceRequest { Url = input!.Trim(), Label = host };

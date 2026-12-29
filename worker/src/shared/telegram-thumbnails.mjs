@@ -1,9 +1,8 @@
-// Small port of gotd/td v0.140.0 telegram/thumbnail/thumbnail.go (MIT,
-// Copyright 2020 Aleksandr Razumov), itself based on tdesktop v2.7.5 image.cpp.
-// See THIRD-PARTY-ENGINE-NOTICES.txt for provenance and the full MIT notice.
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {rejectLinks} from './paths.mjs';
 import { isolatedProcess } from './engines.mjs';
-import { STRIPPED_HEADER } from './telegram-jpeg-header.mjs';
+import { expandStripped } from './stripped-jpeg.mjs';
 const MAX=24*1024;
 function base64(s){
   if(typeof s!=='string'||s.length>Math.ceil(MAX/3)*4||s.length%4||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(s)) return null;
@@ -29,28 +28,78 @@ function raster(b){
 export function thumbnailCandidate(raw){
   const sizes=raw?.Media?.Photo?.Sizes ?? raw?.Media?.Document?.Thumbs;
   if(!Array.isArray(sizes)) return null;
-  const candidates=sizes.slice(0,16);
-  for(const s of candidates){if(s.Type==='i'||s.Type==='j')continue;const b=base64(s.Bytes);const cached=b&&raster(b);if(cached)return cached;}
-  for(const s of candidates){
-    if(s.Type!=='i')continue;
-    const b=base64(s.Bytes);
-    if(!b || b.length<4 || b[0]!==1 || !b[1] || !b[2] || 623+b.length-1>MAX)continue;
-    const header=Buffer.from(STRIPPED_HEADER,'base64');header[164]=b[1];header[166]=b[2];
-    const candidate=raster(Buffer.concat([header,b.subarray(3),Buffer.from([255,217])]));
-    if(candidate)return candidate;
+  const rows=sizes.slice(0,16).filter(row=>row && typeof row==='object');
+  // Prefer a complete inline image. Type j is a vector, never image data.
+  for(const stripped of [false,true]){
+    for(const row of rows){
+      if(row.Type==='j' || (row.Type==='i')!==stripped)continue;
+      const encoded=base64(row.Bytes);
+      if(!encoded)continue;
+      const bytes=stripped ? expandStripped(encoded) : encoded;
+      const candidate=bytes && raster(bytes);
+      if(candidate)return candidate;
+    }
   }
   return null;
 }
-// WPF's native decoder validates bounded candidate bytes before they enter a card.
-// stdin carries image bytes; no payload appears in command lines or diagnostics.
-// Decoder is one finite owned process per exported batch, with no network or file writes.
+// Only fixed helpers, no command search. The signed macOS helper is a separate
+// build product and must pass native tests before a Mac release.
+export function decoderCommand(os=process.platform) {
+  if(os==='darwin')return {
+    executable:fileURLToPath(new URL('../../../runtime/helpers/umh-image-check',import.meta.url)),
+    args:[]
+  };
+  if(os!=='win32')return null;
+  // WPF may recover partial images. Enforce the same outer framing as the
+  // ImageIO helper before asking WPF to decode the first frame.
+  const script=String.raw`
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+Add-Type -AssemblyName PresentationCore
+[Console]::Out.WriteLine('ready')
+while (($s=[Console]::In.ReadLine()) -cne 'end') {
+  if ($null -eq $s) { break }
+  $ok=$false
+  $m=$null
+  try {
+    if (!$s.Length -or $s.Length -gt 32768) { throw 'size' }
+    $b=[Convert]::FromBase64String($s)
+    if ($b.Length -gt 24576 -or [Convert]::ToBase64String($b) -cne $s) { throw 'encoding' }
+    $jpeg=$b.Length -ge 4 -and $b[0] -eq 255 -and $b[1] -eq 216 -and $b[-2] -eq 255 -and $b[-1] -eq 217
+    $png=$b.Length -ge 20 -and [BitConverter]::ToString($b,0,8) -ceq '89-50-4E-47-0D-0A-1A-0A' -and [BitConverter]::ToString($b,($b.Length-12),12) -ceq '00-00-00-00-49-45-4E-44-AE-42-60-82'
+    if (!$jpeg -and !$png) { throw 'format' }
+    $m=[IO.MemoryStream]::new($b,$false)
+    $d=[Windows.Media.Imaging.BitmapDecoder]::Create($m,[Windows.Media.Imaging.BitmapCreateOptions]::None,[Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+    if (($jpeg -and $d -isnot [Windows.Media.Imaging.JpegBitmapDecoder]) -or ($png -and $d -isnot [Windows.Media.Imaging.PngBitmapDecoder])) { throw 'format' }
+    $f=$d.Frames[0]
+    if ($f.PixelWidth -gt 0 -and $f.PixelWidth -le 1024 -and $f.PixelHeight -gt 0 -and $f.PixelHeight -le 1024) {
+      $pixels=New-Object byte[] ($f.PixelHeight*$f.PixelWidth*4)
+      $f.CopyPixels($pixels,$f.PixelWidth*4,0)
+      $ok=$true
+    }
+  } catch {
+    $ok=$false
+  } finally {
+    if ($m) { $m.Dispose() }
+  }
+  [Console]::Out.WriteLine($(if($ok){'true'}else{'false'}))
+}
+`;
+  return {
+    executable:path.win32.join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),
+    args:['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')]
+  };
+}
+
+// One finite owned process per batch. Image bytes travel over stdin only.
 export async function decodeThumbnails(candidates,{root,signal}){
   if(!candidates.some(Boolean))return candidates.map(()=>null);
   const results=[];
-  const script='$ErrorActionPreference="Stop"; Add-Type -AssemblyName PresentationCore; [Console]::Out.WriteLine("ready"); while(($s=[Console]::In.ReadLine()) -ne "end"){ if($null -eq $s){break}; $ok=$false; $m=$null; try { $b=[Convert]::FromBase64String($s); if($b.Length -gt 24576){throw "size"}; $m=[IO.MemoryStream]::new($b,$false); $d=[Windows.Media.Imaging.BitmapDecoder]::Create($m,[Windows.Media.Imaging.BitmapCreateOptions]::None,[Windows.Media.Imaging.BitmapCacheOption]::OnLoad); $f=$d.Frames[0]; if($f.PixelWidth -gt 0 -and $f.PixelWidth -le 1024 -and $f.PixelHeight -gt 0 -and $f.PixelHeight -le 1024){$p=New-Object byte[] ($f.PixelHeight*$f.PixelWidth*4); $f.CopyPixels($p,$f.PixelWidth*4,0); $ok=$true} } catch {} finally {if($m){$m.Dispose()}}; [Console]::Out.WriteLine($(if($ok){"true"}else{"false"})) }';
-  const executable=process.platform==='win32'?path.join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'):'powershell.exe';
+  const command=decoderCommand();
+  if(!command)return candidates.map(()=>null);
   try{
-    await isolatedProcess({executable,args:['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],root,signal,timeoutMs:60000,maxOutput:65536,onLine:async(line,write)=>{
+    await rejectLinks(command.executable);
+    await isolatedProcess({...command,root,signal,timeoutMs:60000,maxOutput:65536,onLine:async(line,write)=>{
       if(line==='ready'){
         for(const c of candidates)await write((c?.bytes.toString('base64')??'')+'\n');
         await write('end\n');

@@ -1,5 +1,6 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';import {scanPage} from '../src/shared/scanner.mjs';import {DiagnosticCollector} from '../src/shared/diagnostics.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 const owner='synthetic-owner';
 const tabs=selected=>`<div role="tablist">${[['profile','作品'],['liked','喜欢'],['saved','收藏']].map(([key,label])=>`<button id="${key}" role="tab" aria-selected="${key===selected}" onclick="document.querySelectorAll('[role=tab]').forEach(t=>t.setAttribute('aria-selected',String(t===this)))">${label}</button>`).join('')}</div>`;
 async function fixture(t,{kind='liked',second=true,accountId=owner}={}){
@@ -13,7 +14,9 @@ async function fixture(t,{kind='liked',second=true,accountId=owner}={}){
   await route.fulfill({contentType:'text/html; charset=utf-8',body:markup});
  });
  const page=await context.newPage(),diagnostics=new DiagnosticCollector(),items=[];
- const run=extra=>scanPage(page,{source,maxRounds:3,waitMs:30,diagnostics,emit:async(type,p)=>{if(type==='item')items.push(p.item);},prepare:async({waitForManual})=>{await page.waitForFunction(()=>window.firstDone);if(kind==='liked')await waitForManual(()=>page.locator('#liked').click());else await page.evaluate(markup=>document.querySelector('#tabs').innerHTML=markup,tabs('saved'));},...extra});
+ // A synthetic 30 ms round finishes before Edge can dispatch the first scroll event.
+ // Exercise the scanner's real default interval whenever a continuation is expected.
+ const run=extra=>scanPage(page,{source,maxRounds:3,...(second?{}:{waitMs:30}),diagnostics,emit:async(type,p)=>{if(type==='item')items.push(p.item);},prepare:async({waitForManual})=>{await page.waitForFunction(()=>window.firstDone);if(kind==='liked')await waitForManual(()=>page.locator('#liked').click());else await page.evaluate(markup=>document.querySelector('#tabs').innerHTML=markup,tabs('saved'));},...extra});
  return {page,source,diagnostics,items,calls,run};
 }
 test('douyin liked first page before tab confirm is not lost',async t=>{const f=await fixture(t);const result=await f.run();assert.deepEqual(f.items.map(i=>i.contentId),['1001','1002','1003']);assert.deepEqual(f.calls,['first','second']);assert.equal(result.completeness,'partial');});

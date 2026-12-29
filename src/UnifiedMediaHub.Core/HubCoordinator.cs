@@ -43,6 +43,12 @@ public sealed class HubCoordinator : IAsyncDisposable
         if(reason=="bridge_refresh_required"&&op.BridgeSkippedCount>0)message=$"已跳过 {op.BridgeSkippedCount} 个未解析作品。"+message;
         if(reason=="bridge_restricted_media"&&op.RestrictedSkippedCount+op.BridgeSkippedCount>0)message=$"已跳过 {op.RestrictedSkippedCount+op.BridgeSkippedCount} 个作品。"+message;
         if(reason=="media_unsupported"&&op.UnsupportedSkippedCount>0)message=$"已跳过 {op.UnsupportedSkippedCount} 条不支持的消息。"+message;
+        if(op.Platform=="kuaishou"&&reason=="auth_required")message=UserText.KuaishouLogin;
+        if(op.Platform=="kuaishou"&&reason=="media_unsupported")message=UserText.KuaishouUnsupported;
+        if(op.Platform=="kuaishou"&&status=="completed"&&repository.GetJob(op.JobId)?.Completeness!="complete")
+            message=op.Kind=="scan"?"已识别可保存的文件，页面未确认总数。请核对清单后再下载。":"已保存清单中的文件，页面未确认作品的文件总数。";
+        if(op.SaveCaptions&&op.CaptionItems.Count>0)
+            message="媒体 · "+message+" "+(op.CaptionSummary??"本次未继续保存文案。");
         try{repository.UpdateJob(op.JobId,status,message,reasonCode:reason,clearReason:reason==null);}
         catch(Exception error)when(StorageFailure.IsFull(error)){ReportStorageFailure();}
     }
@@ -75,8 +81,9 @@ public sealed class HubCoordinator : IAsyncDisposable
     }
     public void Enable() { lock(gate) { ObjectDisposedException.ThrowIf(disposed,this); if(StorageWarning!=null)throw new InvalidOperationException(UserText.Error(StorageWarning)); if(stopping) throw new InvalidOperationException("正在停止，请稍候。"); enabled=true; } Notify(""); }
     public Task ImportBridgeAsync(string jobId,JsonElement payload)=>SubmitOperation(jobId,"importBridge",payload.Clone());
+    public Task SubmitDownload(string jobId,bool saveCaptions)=>SubmitOperation(jobId,"download",null,saveCaptions);
     public Task Submit(string jobId, string operation)=>SubmitOperation(jobId,operation,null);
-    Task SubmitOperation(string jobId,string operation,JsonElement? bridge)
+    Task SubmitOperation(string jobId,string operation,JsonElement? bridge,bool saveCaptions=false)
     {
         if(operation is not ("scan" or "download" or "login" or "loginQr" or "listChats" or "listFolders" or "importBridge")) throw new ArgumentException("Unknown operation.");
         lock(gate)
@@ -86,6 +93,11 @@ public sealed class HubCoordinator : IAsyncDisposable
             if(active?.JobId==jobId || pending.Any(p=>p.JobId==jobId)) throw new InvalidOperationException("此任务已经运行或排队。");
             if((operation is "login" or "loginQr") && (active!=null || pending.Count>0)) throw new InvalidOperationException("请先停止当前任务，再登录账号。");
             var job=repository.GetJob(jobId)??throw new KeyNotFoundException();
+            if(job.Source.Platform=="kuaishou"&&(job.Source.Kind!="single"||operation is not ("scan" or "download")))
+                throw new InvalidOperationException(UserText.Error("unsupported_source"));
+            if(saveCaptions&&(operation!="download"||job.Source.Platform!="xiaohongshu"||
+               job.Source.Kind is not ("single" or "saved_folder" or "saved" or "liked" or "profile")))
+                throw new InvalidOperationException("只能在小红书笔记任务中另存文案。");
             if(operation=="importBridge"&&(job.Source.Platform!="douyin"||job.Source.Kind!="bridge"||bridge==null))throw new InvalidOperationException("Invalid bridge import.");
             if(job.Source.Kind=="bridge"&&operation is not("importBridge" or "download"))throw new InvalidOperationException("请在 Edge 重新发送这些作品。");
             if(operation=="download"&&job.Source.Kind=="bridge"&&job.Source.Bridge is {ConfirmationRequired:true,Confirmed:false})throw new InvalidOperationException(UserText.Error("bridge_account_mismatch"));
@@ -100,23 +112,25 @@ public sealed class HubCoordinator : IAsyncDisposable
             if(job.Source.Kind=="saved_folders"&&operation!="listFolders")throw new ArgumentException("A folder directory cannot scan or download media.");
             if(operation=="loginQr"&&job.Source.Platform!="telegram")throw new ArgumentException("QR login requires Telegram.");
             var entry=new Operation(jobId,job.Source.Platform,operation);
-            entry.BridgePayload=bridge;
+            entry.BridgePayload=bridge;entry.SaveCaptions=saveCaptions;
             repository.UpdateJob(jobId,"ready","已排队，等待前一个任务结束。",clearReason:true);
             pending.Enqueue(entry); pump ??= Task.Run(PumpAsync); Notify(jobId); return entry.Done.Task;
         }
     }
-    public Task SendControlAsync(object control,CancellationToken ct=default)
+    public Task SendControlAsync(object control,CancellationToken ct=default,string? expectedJobId=null)
     {
         lock(gate){
             if(!enabled||active==null||active.Cancel.IsCancellationRequested||!active.AwaitingInput)throw new InvalidOperationException("没有等待输入的任务。");
+            if(expectedJobId!=null&&expectedJobId!=active.JobId)throw new InvalidOperationException("等待确认的任务已更换，请核对当前任务。");
             var value=JsonSerializer.SerializeToElement(control,HubJson.Options);var command=value.GetProperty("command").GetString();
             if(command is "input" or "resend"){
                 if(active.InputId==null||!value.TryGetProperty("inputId",out var id)||id.GetString()!=active.InputId)throw new InvalidOperationException("此输入请求已结束，请使用当前提示。");
                 if(command=="resend"&&!(active.Delivery?.CanResend(DateTimeOffset.UtcNow-active.PromptReceived)??false))throw new InvalidOperationException(UserText.Error("resend_unavailable"));
             }
             active.AwaitingInput=false;
+            // Capture the waiting session before another operation can replace it.
+            return runner.SendControlAsync(control,ct);
         }
-        return runner.SendControlAsync(control,ct);
     }
     public async Task DisableAsync()
     {
@@ -184,6 +198,18 @@ public sealed class HubCoordinator : IAsyncDisposable
     async Task ExecuteAsync(Operation op)
     {
         var ct=op.Cancel.Token; ct.ThrowIfCancellationRequested(); StorageFailure.RequireMetadataSpace(paths.DataRoot); var job=repository.GetJob(op.JobId)!;
+        string? expectedWork=null,layout=null;
+        if(job.Source.Platform=="kuaishou")
+        {
+            var prior=repository.ListItems(job.Id);
+            if(!Uri.TryCreate(job.Source.Url,UriKind.Absolute,out var uri)||
+               !KuaishouLinks.TryRoute(job.Source.Url,uri.Host,out expectedWork,out _)||
+               prior.Count>1||prior.Count==1&&expectedWork!=null&&prior[0].ContentId!=expectedWork)
+            {op.ReasonCode="source_changed";FinishState(op,"needs_action");return;}
+            expectedWork??=prior.FirstOrDefault()?.ContentId;
+            if(op.Kind=="download"&&prior.Count==1)
+                layout=string.Concat(prior[0].Media.OrderBy(m=>m.Index).Select(m=>m.Kind=="image"?"i":"v"));
+        }
         if(op.Kind=="listFolders")repository.ClearFolders(job.Id);
         if(op.Kind=="download"&&NextDownloadRoot(job,repository.ListReceipts(job.Id),CurrentDownloadRoot?.Invoke()) is var next&&next!=job.DownloadRoot)
         {repository.SetDownloadRoot(job.Id,next);job.DownloadRoot=Path.GetFullPath(next);}
@@ -202,7 +228,8 @@ public sealed class HubCoordinator : IAsyncDisposable
         {
             ct.ThrowIfCancellationRequested(); job=repository.GetJob(job.Id)!;
             if(op.Kind=="download" && NeedsBinding(job.Source) && string.IsNullOrEmpty(job.Source.AccountId)) throw new AccountMismatchException();
-            var request=Request(job,op.Kind,batch);request.BridgePayload=op.BridgePayload; var verified=false; WorkerEvent? complete=null; var allowed=batch?.ToDictionary(i=>i.Key);var received=new HashSet<(string Key,int Index)>();var chatIds=new HashSet<string>(StringComparer.Ordinal);
+            var request=Request(job,op.Kind,batch);request.BridgePayload=op.BridgePayload;request.KuaishouLayout=layout; var verified=false; WorkerEvent? complete=null; var allowed=batch?.ToDictionary(i=>i.Key);var received=new HashSet<(string Key,int Index)>();var chatIds=new HashSet<string>(StringComparer.Ordinal);
+            var saved=new HashSet<(string Key,int Index)>();
             await RunScanProgressAsync(op,request,async evt=>
             {
                 ct.ThrowIfCancellationRequested(); if(complete!=null) throw new InvalidDataException("Event after completion.");
@@ -229,7 +256,24 @@ public sealed class HubCoordinator : IAsyncDisposable
                         if(evt.Item==null || evt.Item.Platform!=job.Source.Platform) throw new InvalidDataException("Invalid item event.");
                         if(NeedsBinding(job.Source) && !verified) throw new AccountMismatchException();
                         evt.Item.Key=ContentIdentity.KeyFor(evt.Item);
-                        if(allowed!=null && !allowed.ContainsKey(evt.Item.Key)) throw new InvalidDataException("Unselected item.");
+                        if(job.Source.Platform=="kuaishou"&&(expectedWork??=evt.Item.ContentId)!=evt.Item.ContentId)
+                        {
+                            op.ReasonCode="source_changed";
+                            throw new InvalidDataException("The single-work share changed target.");
+                        }
+                        if(allowed!=null)
+                        {
+                            if(!allowed.TryGetValue(evt.Item.Key,out var requested))throw new InvalidDataException("Unselected item.");
+                            // A partial scan may gain files, but cannot erase or renumber ones already seen.
+                            // A resolved request is the exact pending subset after local verification.
+                            var refreshed=evt.Item.Media.ToDictionary(asset=>asset.Index,asset=>asset.Kind);
+                            if(!evt.Item.MediaResolved || (requested.MediaResolved && refreshed.Count!=requested.Media.Count) ||
+                               requested.Media.Any(asset=>!refreshed.TryGetValue(asset.Index,out var kind) || kind!=asset.Kind))
+                            {
+                                op.ReasonCode="media_selection_changed";
+                                throw new InvalidDataException("Media selection changed during refresh.");
+                            }
+                        }
                         // Reuse proof is issued by BuildBatches after hashing a
                         // receipt, never trusted from worker/platform item data.
                         foreach(var asset in evt.Item.Media){asset.ReuseFrom=null;asset.ReuseSha256=null;asset.ReuseBytes=null;asset.Alternates=MediaAsset.CleanAlternates(asset.Alternates);}
@@ -244,8 +288,12 @@ public sealed class HubCoordinator : IAsyncDisposable
                         break;
                     case "receipt":
                         if(evt.Receipt==null || allowed==null || !allowed.TryGetValue(evt.Receipt.ContentKey,out var selected) || (selected.MediaResolved && !selected.Media.Any(m=>m.Index==evt.Receipt.MediaIndex))) throw new InvalidDataException("Unselected receipt.");
+                        if(!selected.MediaResolved && HubRepository.IsDouyinList(job.Source))
+                            throw new InvalidDataException("A list card requires its own detail before a receipt.");
                         if(NeedsBinding(job.Source) && !verified) throw new AccountMismatchException();
                         var receipt=evt.Receipt;
+                        if(HubRepository.RequiresMediaKind(selected.Key))
+                            receipt.MediaKind=selected.Media.SingleOrDefault(m=>m.Index==receipt.MediaIndex)?.Kind;
                         if(receipt.Status is "completed" or "skipped")
                         {
                             var full=Path.GetFullPath(receipt.FilePath);
@@ -263,7 +311,11 @@ public sealed class HubCoordinator : IAsyncDisposable
                         }
                         receipt.Message=receipt.Status=="failed"?UserText.Error(receipt.ErrorCode):null; receipt.ErrorCode=UserText.SafeCode(receipt.ErrorCode);
                         repository.RecordReceipt(job.Id,receipt);received.Add((receipt.ContentKey,receipt.MediaIndex)); failed |= receipt.Status=="failed";
-                        if(op.Kind=="download"&&receipt.Status is "completed" or "skipped"&&done.Add(receipt.ContentKey))ShowProgress();
+                        // A receipt proves one file, while progress counts whole selected works.
+                        if(receipt.Status is "completed" or "skipped" && selected.MediaResolved &&
+                           saved.Add((receipt.ContentKey,receipt.MediaIndex)) &&
+                           selected.Media.All(m=>saved.Contains((selected.Key,m.Index))) &&
+                           done.Add(receipt.ContentKey))ShowProgress();
                         break;
                     case "complete":
                         if(evt.Status is not ("completed" or "paused" or "failed" or "needs_action") || evt.Completeness is not ("complete" or "partial" or "unknown")) throw new InvalidDataException("Invalid completion.");
@@ -306,20 +358,29 @@ public sealed class HubCoordinator : IAsyncDisposable
                 // Works still waiting for their copy from Edge are skipped in this batch; later batches go on and the end says how many.
                 if(op.Kind=="download"&&job.Source.Kind=="bridge"&&op.ReasonCode=="bridge_restricted_media"&&allowed!=null)
                 {op.RestrictedSkippedCount+=allowed.Values.Count(i=>!i.Media.All(m=>received.Contains((i.Key,m.Index))));if(toDownload>0)ShowProgress();continue;}
+                if(op.SaveCaptions&&op.CaptionItems.Count>0&&op.ReasonCode=="work_unresolved")
+                    await SaveCaptionsAsync(job,op,ct).ConfigureAwait(false);
                 FinishState(op,"needs_action","input_required"); return;
             }
-            if(complete.Status=="paused") throw new OperationCanceledException(); failed |= complete.Status=="failed";
+            if(complete.Status=="paused") throw new OperationCanceledException();
+            // A refresh conflict stops the worker before the remaining transfers even start.
+            // Keep their pending state and all existing receipts intact.
+            if(complete.Status=="failed" && op.ReasonCode=="media_selection_changed")
+            {FinishState(op,"failed");return;}
+            failed |= complete.Status=="failed";
             if(allowed!=null)
                 foreach(var item in allowed.Values)
                 {
                     if(!item.MediaResolved || item.Media.Count==0)failed=true;
                     foreach(var asset in item.Media.Where(m=>!received.Contains((item.Key,m.Index))))
                     {
-                        failed=true;repository.RecordReceipt(job.Id,new(){ContentKey=item.Key,MediaIndex=asset.Index,Status="failed",ErrorCode="transfer_failed",Message="未收到此媒体的完成记录，请手动继续补缺。"});
+                        failed=true;repository.RecordReceipt(job.Id,new(){ContentKey=item.Key,MediaIndex=asset.Index,MediaKind=asset.Kind,Status="failed",ErrorCode="transfer_failed",Message="未收到此媒体的完成记录，请手动继续补缺。"});
                     }
                 }
         }
         ct.ThrowIfCancellationRequested();
+        if(op.SaveCaptions&&op.CaptionItems.Count>0)
+            await SaveCaptionsAsync(job,op,ct).ConfigureAwait(false);
         if(!failed&&op.Kind=="importBridge"&&job.Source.Bridge is {ConfirmationRequired:true,Confirmed:false}){op.ReasonCode="bridge_account_mismatch";FinishState(op,"needs_action");return;}
         if(op.RestrictedSkippedCount>0){op.ReasonCode="bridge_restricted_media";FinishState(op,"needs_action");return;}
         if(op.BridgeSkippedCount>0){op.ReasonCode="bridge_refresh_required";FinishState(op,"needs_action");return;}
@@ -429,12 +490,89 @@ public sealed class HubCoordinator : IAsyncDisposable
     }
     static bool NeedsBinding(SourceRequest source)=>source.Kind!="bridge"&&(!string.IsNullOrEmpty(source.AccountId) || source.Kind is "saved" or "liked" or "saved_folder" or "saved_folders" || source.Platform=="telegram");
     WorkerRequest Request(HubJob job,string kind,List<ContentItem>? items)=>new(){RequestId=Guid.NewGuid().ToString("N"),Operation=kind,Source=job.Source,Items=items,Paths=new(){DataRoot=paths.DataRoot,DownloadRoot=job.DownloadRoot,Category=job.Category,Folder=job.TaskFolder??"",BrowserExecutable=paths.BrowserExecutable,EngineRoot=paths.EngineRoot},MaxConcurrentDownloads=2};
+    // Captions use a separate, opt-in owned process. No caption body or synthetic
+    // media receipt ever enters the job database. Keep progress local to this pass.
+    async Task SaveCaptionsAsync(HubJob job,Operation op,CancellationToken ct)
+    {
+        var total=op.CaptionItems.Count;
+        int saved=0,empty=0,conflicts=0,processed=0;
+        string? stop=null;
+        try
+        {
+            foreach(var group in op.CaptionItems.Chunk(Math.Min(batchItems,100)))
+            {
+                ct.ThrowIfCancellationRequested();
+                if(NeedsBinding(job.Source)&&string.IsNullOrWhiteSpace(job.Source.AccountId)){stop="auth_required";break;}
+                var request=Request(job,"download",group.ToList());
+                request.CaptionsOnly=true;
+                var verified=!NeedsBinding(job.Source); int current=0;
+                WorkerEvent? complete=null;
+                repository.UpdateJob(job.Id,"downloading",$"正在另存文案 · 已处理 {processed}/{total} 篇。");Notify(job.Id);
+                await RunMeasuredAsync(op,request,evt=>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if(evt.RequestId!=request.RequestId||complete!=null)throw new InvalidDataException();
+                    switch(evt.Type)
+                    {
+                        case "account":
+                            if(evt.Authenticated!=true||evt.Platform!="xiaohongshu"||evt.AccountId!=job.Source.AccountId)
+                                throw new AccountMismatchException();
+                            verified=true;
+                            break;
+                        case "progress":
+                            if(!verified||stop!=null||evt.Current!=current+1||evt.Total!=group.Length)throw new InvalidDataException();
+                            switch(evt.Phase)
+                            {
+                                case "caption_saved": case "caption_existing": saved++;break;
+                                case "caption_empty": empty++;break;
+                                case "caption_conflict": conflicts++;break;
+                                case "caption_failed": break;
+                                default:throw new InvalidDataException();
+                            }
+                            processed++;current++;
+                            if(processed%10==0){repository.UpdateJob(job.Id,"downloading",$"正在另存文案 · 已处理 {processed}/{total} 篇。");Notify(job.Id);}
+                            break;
+                        case "needs_action": case "error":stop=UserText.SafeCode(evt.Code)??"operation_failed";break;
+                        case "complete":complete=evt;break;
+                        case "diagnostic":case "status":break;
+                        default:throw new InvalidDataException();
+                    }
+                    return Task.CompletedTask;
+                },ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if(complete?.Status is not ("completed" or "failed")||current!=group.Length||!verified||stop!=null)
+                {stop??=UserText.SafeCode(complete?.ReasonCode)??"operation_failed";break;}
+            }
+        }
+        catch(Exception error) when(!ct.IsCancellationRequested)
+        {
+            stop=StorageFailure.IsFull(error)?"disk_full":error is AccountMismatchException?"auth_required":"operation_failed";
+        }
+        ct.ThrowIfCancellationRequested();
+        var missed=total-saved-empty-conflicts;
+        op.CaptionSummary=$"文案已保存 {saved}/{total} 篇。"+
+            (empty>0?$"无文案 {empty} 篇。":"")+
+            (conflicts>0?$"{conflicts} 篇同名文件内容不同，保留原件。":"")+
+            (missed>0?$"{missed} 篇未保存，可再次勾选补存。":"")+
+            (stop==null?"":UserText.Error(stop));
+    }
+
     async Task<List<List<ContentItem>?>> BuildBatchesAsync(HubJob job,Operation op,CancellationToken ct)
     {
         repository.UpdateJob(job.Id,"downloading","正在核验已完成文件；仅检查本次勾选项，可随时停止。");Notify(job.Id);
         var batches=new List<List<ContentItem>?>(); var batch=new List<ContentItem>();
         var bytes=JsonSerializer.SerializeToUtf8Bytes(Request(job,"download",[]),HubJson.Options).Length; var baseBytes=bytes;
         var selected=repository.ListItems(job.Id).Where(i=>i.Selected).ToList();
+        if(op.SaveCaptions)
+        {
+            foreach(var item in selected)
+            {
+                if(item.Platform!="xiaohongshu")throw new InvalidDataException();
+                op.CaptionItems.Add(new(){Platform=item.Platform,Key=item.Key,ContentId=item.ContentId,
+                    SourceUrl=item.SourceUrl,Selected=true,MediaResolved=true,Media=[]});
+            }
+        }
+        var destination=Path.Combine(job.DownloadRoot,CategoryName.Validate(job.Category));
         if(job.Source.Kind=="bridge")
         {
             op.BridgeSkippedCount=selected.Count(i=>!i.MediaResolved||i.Media.Count==0);
@@ -455,10 +593,9 @@ public sealed class HubCoordinator : IAsyncDisposable
                 foreach(var m in item.Media)
                 {
                     m.ReuseFrom=null;m.ReuseSha256=null;m.ReuseBytes=null;
-                    var receipt=repository.FindVerifiedReceipt(item.Key,m.Index);
-                    if(receipt==null || !await HashMatchesAsync(receipt,ct).ConfigureAwait(false)){remaining.Add(m);continue;}
-                    if(!Within(job.DownloadRoot,receipt.FilePath)){remaining.Add(m);continue;}
-                    if(!Within(Path.Combine(job.DownloadRoot,CategoryName.Validate(job.Category)),receipt.FilePath))
+                    var receipt=await FindReusableAsync(item.Key,m.Index,m.Kind,job.DownloadRoot,destination,ct).ConfigureAwait(false);
+                    if(receipt==null){remaining.Add(m);continue;}
+                    if(!Within(destination,receipt.FilePath))
                     {m.ReuseFrom=receipt.FilePath;m.ReuseSha256=receipt.Sha256.ToLowerInvariant();m.ReuseBytes=receipt.Bytes;remaining.Add(m);continue;}
                     receipt.Status="skipped"; receipt.Message=null; repository.RecordReceipt(job.Id,receipt);
                 }
@@ -471,6 +608,30 @@ public sealed class HubCoordinator : IAsyncDisposable
             batch.Add(item); bytes+=size;
         }
         if(batch.Count>0) batches.Add(batch); return batches;
+    }
+    async Task<DownloadReceipt?> FindReusableAsync(string key,int index,string kind,string root,string destination,CancellationToken ct)
+    {
+        // A newer receipt from another job must not hide an intact file in this category.
+        var seen=new HashSet<string>(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
+        var otherCategories=new List<DownloadReceipt>();
+        foreach(var candidate in repository.SavedReceiptCandidates(key,index))
+        {
+            ct.ThrowIfCancellationRequested();
+            if(HubRepository.RequiresMediaKind(key)&&candidate.MediaKind!=kind)continue;
+            string file;
+            try
+            {
+                if(!Path.IsPathFullyQualified(candidate.FilePath))continue;
+                file=Path.GetFullPath(candidate.FilePath);
+            }
+            catch(Exception e)when(e is ArgumentException or NotSupportedException or PathTooLongException){continue;}
+            if(!Within(root,file)||!seen.Add(file))continue;
+            if(!Within(destination,file)){otherCategories.Add(candidate);continue;}
+            if(await HashMatchesAsync(candidate,ct).ConfigureAwait(false))return candidate;
+        }
+        foreach(var candidate in otherCategories)
+            if(await HashMatchesAsync(candidate,ct).ConfigureAwait(false))return candidate;
+        return null;
     }
     static bool DownloadRootAvailable(string root)
     {
@@ -511,6 +672,9 @@ public sealed class HubCoordinator : IAsyncDisposable
         public ResourceMetrics? ResourceSummary { get; set; }
         public string TerminalState {get;set;}="failed";
         public ScanCheckpoint? Checkpoint {get;set;} public ScanCheckpoint? PersistedCheckpoint {get;set;}
+        public bool SaveCaptions {get;set;}
+        public List<ContentItem> CaptionItems {get;}=[];
+        public string? CaptionSummary {get;set;}
         public HashSet<string> CommittedKeys {get;}=[];
         public bool ProgressOpen {get;set;} public bool ProgressSaveFailed {get;set;} public long LastProgressWrite {get;set;}
         public string JobId {get;}=jobId; public string Platform {get;}=platform; public string Kind {get;}=kind;

@@ -1,3 +1,4 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import './fixtures/offline-network.mjs';
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -7,12 +8,7 @@ import path from "node:path";
 import os from "node:os";
 const b = await import("../src/shared/browser.mjs").catch(() => ({}));
 const a = await import("../src/adapters/douyin.mjs").catch(() => ({}));
-const executable = fileURLToPath(
-  new URL(
-    "../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe",
-    import.meta.url,
-  ),
-);
+const executable = installedForTest().file;
 test("owned shortlink navigation preserves exact work and signed XHS source; rejects external or profile destinations", async (t) => {
   const { browserAdapter } = await import("../src/shared/browser-adapter.mjs");
   for (const [platform, start, final, ok, cid] of [
@@ -227,8 +223,10 @@ test("private cached media requires account recheck before any transfer", async 
     new URL("./fixtures/synthetic-blue.png", import.meta.url),
   );
   let hits = 0;
+  const paths = [];
   const server = http.createServer((_q, r) => {
     hits++;
+    paths.push(_q.url);
     r.writeHead(200, { "content-type": "image/png" });
     r.end(png);
   });
@@ -240,9 +238,12 @@ test("private cached media requires account recheck before any transfer", async 
   for (const account of ["accountB", null, "unbound", "accountA"]) {
     const root = await mkdtemp(path.join(os.tmpdir(), "umh-bound-download-"));
     t.after(() => rm(root, { recursive: true, force: true }));
+    // An ordinary list must confirm the work in its dedicated page even
+    // when an earlier attempt left a usable-looking signed URL.
+    const detail={aweme_id:'123',images:[{url_list:[`http://127.0.0.1:${server.address().port}/image`]}]};
     const context = await fixture(
       t,
-      `<body><script>window._ROUTER_DATA=${JSON.stringify(account ? { loaderData: { "user-layout": { user: { sec_uid: account } } } } : {})};if(location.pathname==="/")fetch("/aweme/v1/web/user/profile/self/");</script>`,
+      `<body><script>window._ROUTER_DATA=location.pathname==="/video/123"?${JSON.stringify(detail)}:${JSON.stringify(account ? { loaderData: { "user-layout": { user: { sec_uid: account } } } } : {})};if(location.pathname==="/")fetch("/aweme/v1/web/user/profile/self/");</script>`,
       {"/aweme/v1/web/user/profile/self/":[0,account?{status_code:0,user:{sec_uid:account}}:{status_code:8}]},
     );
     const events = [];
@@ -267,7 +268,7 @@ test("private cached media requires account recheck before any transfer", async 
                 index: 1,
                 kind: "image",
                 extension: "png",
-                url: `http://127.0.0.1:${server.address().port}/image`,
+                url: `http://127.0.0.1:${server.address().port}/stale`,
               },
             ],
           },
@@ -283,6 +284,8 @@ test("private cached media requires account recheck before any transfer", async 
       assert.equal(events[0].accountId, "accountA");
       assert.equal(events.filter((e) => e.type === "receipt").length, 1);
       assert.equal(hits, 1);
+      assert.deepEqual(paths, ["/image"]);
+      assert.equal(events.filter(e=>e.type==="item"&&e.item.contentId==="123").length,1);
     } else {
       assert.equal(result.status, "needs_action");
       assert.equal(
@@ -535,7 +538,7 @@ test("adapter resolves selected detail before transfer and retains resume index 
       events.findIndex((e) => e.type === "receipt"),
   );
 });
-test("browser rejects executables outside its package before touching profile root", async (t) => {
+test("browser rejects unapproved executables before touching profile root", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "umh-path-browser-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await assert.rejects(
@@ -624,7 +627,7 @@ test("selected collection first response observed before tab click; raw large ID
   await page.goto("https://www.douyin.com/user/author");
   const events = [];
   const result = await a.scanPage(page, {
-    source: { platform: "douyin", kind: "liked", url: page.url() },
+    source: { platform: "douyin", kind: "liked", accountId: "author", url: page.url() },
     signal: new AbortController().signal,
     emit: async (type, payload) => events.push({ type, ...payload }),
     navigate: false,

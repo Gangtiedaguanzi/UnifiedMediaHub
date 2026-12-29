@@ -1,6 +1,7 @@
+import {selectBrowser as installedForTest} from '../src/shared/installed-browser.mjs';
 import test,{before,after} from 'node:test';import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {chromium} from 'playwright';
 import {readDetail} from '../src/shared/browser.mjs';import {scanPage} from '../src/shared/scanner.mjs';import {DiagnosticCollector} from '../src/shared/diagnostics.mjs';import {work,ssrDetail,rscHtml} from './fixtures/synthetic-douyin-rsc.mjs';
-let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:fileURLToPath(new URL('../../runtime/browsers/chromium-1248/chrome-win64/chrome.exe',import.meta.url))});});after(async()=>{await browser?.close();});
+let browser;before(async()=>{browser=await chromium.launch({headless:true,executablePath:installedForTest().file});});after(async()=>{await browser?.close();});
 async function fixture(t,detail){const context=await browser.newContext({serviceWorkers:'block'});t.after(()=>context.close());await context.route('**/*',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:rscHtml(detail)}));return context.newPage();}
 for(const live of [false,true])test(`single SSR fallback records bounded boolean/count shape, live=${live}`,async t=>{
  const page=await fixture(t,ssrDetail({live,count:live?16:9})),diagnostics=new DiagnosticCollector(),items=[];

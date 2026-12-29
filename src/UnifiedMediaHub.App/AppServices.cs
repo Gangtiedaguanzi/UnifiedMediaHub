@@ -48,7 +48,7 @@ public sealed class AppServices : IDisposable
             Settings=Read<HubSettings>(Path.Combine(DataRoot,"settings.json"))??new();
             Accounts=Read<List<AccountRecord>>(Path.Combine(privateRoot,"accounts.json"))??[];
             Previews=new(Path.Combine(privateRoot,"thumbnails"));
-            var paths=new WorkerPaths{DataRoot=DataRoot,DownloadRoot=Settings.DownloadRoot,BrowserExecutable=Path.Combine(AppContext.BaseDirectory,"runtime","browsers","chromium-1248","chrome-win64","chrome.exe"),EngineRoot=Path.Combine(AppContext.BaseDirectory,"runtime","engines")};
+            var paths=new WorkerPaths{DataRoot=DataRoot,DownloadRoot=Settings.DownloadRoot,BrowserExecutable=InstalledBrowser.Resolve(),EngineRoot=Path.Combine(AppContext.BaseDirectory,"runtime","engines")};
             IWorkerRunner runner;
             if(Smoke) {Fixture=new FixtureWorker(smoke!);runner=Fixture;Settings.DownloadRoot=Path.Combine(smoke!,"fixture-downloads");}
             else runner=new ReleaseWorker(DataRoot);
@@ -106,13 +106,17 @@ internal sealed class ReleaseWorker(string dataRoot) : IResourceWorkerRunner
     {
         var release=AppContext.BaseDirectory;
         var manifest=AppServices.Read<ReleaseManifest>(Path.Combine(release,"release-manifest.json"))??throw new IOException("Release manifest missing.");
-        var browser=Path.GetFullPath(Path.Combine(release,manifest.BrowserExecutable));
-        if(Path.IsPathRooted(manifest.BrowserExecutable) || !browser.StartsWith(Path.Combine(release,"runtime","browsers")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) || !File.Exists(browser))throw new IOException("Invalid browser manifest.");
-        PrivateStorage.RejectLinks(Path.GetDirectoryName(browser)!);request.Paths.BrowserExecutable=browser;
+        if(manifest.BrowserPolicy!="installed-only-v1" || manifest.BrowserExecutable!=null)throw new IOException("Invalid browser policy.");
+        ct.ThrowIfCancellationRequested();
+        if(InstalledBrowser.Prepare(request,OperatingSystem.IsMacOS(),File.Exists) is {} stop)
+        {
+            await emit(stop);
+            return;
+        }
         var temp=Path.Combine(dataRoot,"private","temp"); var home=Path.Combine(dataRoot,"private","home");Directory.CreateDirectory(temp);Directory.CreateDirectory(home);
-        var options=new WorkerLaunchOptions{ExecutablePath=Path.Combine(release,"runtime","node","node.exe"),WorkerScriptPath=Path.Combine(release,"worker","src","main.mjs"),WorkingDirectory=release,Environment=new(){["TEMP"]=temp,["TMP"]=temp,["HOME"]=home,["USERPROFILE"]=home,["APPDATA"]=Path.Combine(home,"AppData","Roaming"),["LOCALAPPDATA"]=Path.Combine(home,"AppData","Local")}};
+        var options=new WorkerLaunchOptions{ExecutablePath=Path.Combine(release,"runtime","node","node.exe"),WorkerScriptPath=Path.Combine(release,"worker","src","main.mjs"),WorkingDirectory=release,Environment=new(){["UMH_KS_REVIEW"]=request.Source.Platform=="kuaishou"?"1":"0",["UMH_KS_LAYOUT"]=request.KuaishouLayout??"",["UMH_XHS_TEXT_ONLY"]=request.CaptionsOnly?"1":"0",["TEMP"]=temp,["TMP"]=temp,["HOME"]=home,["USERPROFILE"]=home,["APPDATA"]=Path.Combine(home,"AppData","Roaming"),["LOCALAPPDATA"]=Path.Combine(home,"AppData","Local")}};
         current=new(options);try{await current.RunWithResourcesAsync(request,emit,resources,ct);}finally{current=null;}
     }
     public Task SendControlAsync(object control,CancellationToken ct=default)=>(current??throw new InvalidOperationException("没有等待输入的任务。")).SendControlAsync(control,ct);
-    sealed class ReleaseManifest {public string BrowserExecutable {get;set;}="";}
+    sealed class ReleaseManifest {public string? BrowserPolicy {get;set;} public string? BrowserExecutable {get;set;}}
 }
