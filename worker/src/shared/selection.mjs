@@ -13,6 +13,12 @@ export function applyMediaSelection(original, resolved) {
   const media = resolved.media.filter((asset) => allowed.has(asset.index));
   return { ...resolved, media:media.map(asset=>{
     const old=allowed.get(asset.index);
+    // A refreshed Kuaishou manifest can offer a different rendition at the
+    // same file position. Reuse only when the new hints are compatible.
+    if(resolved.platform==='kuaishou'&&old?.reuseFrom){
+      if(asset.expectedBytes&&asset.expectedBytes!==old.reuseBytes)return asset;
+      if(asset.width&&asset.height&&old.width&&old.height&&asset.width*asset.height>old.width*old.height)return asset;
+    }
     return old?.reuseFrom?{...asset,reuseFrom:old.reuseFrom,reuseSha256:old.reuseSha256,reuseBytes:old.reuseBytes}:asset;
   }) };
 }

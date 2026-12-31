@@ -2,7 +2,7 @@ import { sourceTabState, bounded, pause } from './source-observation.mjs';
 import { douyinVisibleList } from './dy-visible-list.mjs';
 import path from "node:path";
 import { verifiedBrowser } from './installed-browser.mjs';
-import { chromium, errors as browserErrors } from "playwright";
+import { chromium, devices, errors as browserErrors } from "playwright";
 import { securePrivateRoot } from "./private.mjs";
 import { safeDirectory } from "./paths.mjs";
 
@@ -35,7 +35,7 @@ export async function withBrowserProfile(paths,platform,signal,operation){
   try{return await operation(lease);}finally{leases.get(lease).release();leases.delete(lease);}
 }
 
-export async function openBrowser(paths,platform,{headless=false,signal,profileLease}={}) {
+export async function openBrowser(paths,platform,{headless=false,signal,profileLease,mobileShare=false}={}) {
   signal?.throwIfAborted();
   const owned=!profileLease;
   const lease=profileLease??await acquireProfile(paths,platform,signal);
@@ -60,7 +60,9 @@ export async function openBrowser(paths,platform,{headless=false,signal,profileL
       // Short-share redirects may carry private tracking parameters. Anonymous
       // browsing must not write navigation history to a reusable account profile.
       anonymous=await chromium.launch(launchOptions);
-      context=await anonymous.newContext({...contextOptions,serviceWorkers:'block'});
+      // Public mobile shares can have different markup than desktop details.
+      // Keep these requests in a fresh, short-lived browser with no autoplay.
+      context=await anonymous.newContext({...contextOptions,...(mobileShare?devices['Pixel 7']:{}),serviceWorkers:'block'});
     }else{
       context=await chromium.launchPersistentContext(lease.profile,{...launchOptions,...contextOptions});
     }

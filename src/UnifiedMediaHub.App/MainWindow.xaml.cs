@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     string NewCategory(){try{return CategoryName.Validate(CategoryInput.Text);}catch(ArgumentException e){throw new InvalidOperationException(e.Message);}}
     void Master_Click(object sender,RoutedEventArgs e)=>Start(async()=>
     {
+        if(sender==EmptyEnableButton && services.Hub.Enabled)return;
         MasterButton.IsEnabled=false;
         try
         {
@@ -222,8 +223,19 @@ public partial class MainWindow : Window
     {
         if(SourceRecognition==null||SourceRecognitionIcon==null)return;
         var text=SourceUrl.Text;string message;string tone;pastedSource=null;
-        if(string.IsNullOrWhiteSpace(text)){message="支持快手单条作品、X / 抖音 / 小红书作品和作者主页、Telegram 链接，可粘贴整段分享文字。";tone="Muted";}
-        else if(SourceClassifier.TryClassify(text,out var source,out var error)){pastedSource=source;message="认出来了："+UserText.Platform(source!.Platform)+" · "+UserText.Kind(source.Kind)+(source.Platform=="kuaishou"?" · 仅保存页面明确允许下载的内容":"");tone="Good";}
+        if(string.IsNullOrWhiteSpace(text)){message="可直接粘贴分享文字。一次识别一个链接，扫描后再选择要保存的内容。";tone="Muted";}
+        else if(SourceClassifier.TryClassify(text,out var source,out var error)){
+            pastedSource=source;
+            var hint=source switch {
+                {Platform:"kuaishou"}=>"快手单条作品 · 扫描视频或图集。保存前请在快手 App 核对这条作品的下载许可。",
+                {Platform:"x",Kind:"profile"}=>"X 作者主页 · 可能需要登录。扫描后请核对清单，也可直接粘贴单条帖子。",
+                {Platform:"telegram",Kind:"topic"}=>"Telegram 话题 · 保存前请核对话题和消息范围。",
+                {Platform:"telegram",TopicId:not null,Kind:"single"}=>"Telegram 话题中的单条消息 · 只扫描这条消息。",
+                _=>null
+            };
+            message=hint??("认出来了："+UserText.Platform(source!.Platform)+" · "+UserText.Kind(source.Kind));
+            tone=hint==null?"Good":"Muted";
+        }
         else{message=error?.Any(c=>c>127)==true?error:"认不出这个链接。请粘贴作品、作者主页或 Telegram 消息链接。";tone="Warn";}
         SourceRecognition.Text=message;
         SourceRecognition.SetResourceReference(TextBlock.ForegroundProperty,tone);
@@ -357,6 +369,7 @@ public partial class MainWindow : Window
             var job=services.Repository.GetJob(id);var reason=e.ReasonCode??job?.ReasonCode;
             ActionMessage.Text=e.Status=="completed"&&reason==null
                 ?job?.Source.Label=="手动登录"?"本次登录已确认。后续操作仍会重新检查当前账号状态。":"本次操作已结束。请在工作台或历史记录查看结果。"
+                :e.Status=="completed"&&reason=="history_unproven"?UserText.Error(reason)
                 :"本次操作已结束，请手动发起新操作。"+UserText.LoginAction(job?.Source,reason??"operation_failed",false);
             if(announce&&job?.Source.Label=="手动登录")StatusLine.Text=ActionMessage.Text;
         }
@@ -420,22 +433,30 @@ public partial class MainWindow : Window
     bool WaitingForKuaishou(string? jobId) =>
         jobId!=null&&jobId==currentJobId&&services.Hub.ActiveJobId==jobId&&services.Hub.AwaitingInput&&
         platformActions.TryGetValue("kuaishou",out var action)&&action.JobId==jobId&&
-        action.Event is {Type:"needs_action",Code:"ks_confirm_direct",AwaitingInput:true};
+        action.Event is {Type:"needs_action",AwaitingInput:true} &&
+        (action.Event.Code=="ks_confirm_direct" || action.Event is {Code:"save_permission_unknown",InputId:not null});
 
     void RefreshKuaishouReview()
     {
         if(KuaishouReview==null||KuaishouReviewButton==null)return;
-        var canRetry=WaitingForKuaishou(currentJobId);
-        KuaishouReview.Visibility=canRetry?Visibility.Visible:Visibility.Collapsed;
-        KuaishouReviewButton.IsEnabled=canRetry;
-        KuaishouReviewButton.Tag=canRetry?currentJobId:null;
+        var waiting=WaitingForKuaishou(currentJobId);
+        KuaishouReview.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
+        KuaishouReviewButton.IsEnabled=waiting;
+        KuaishouReviewButton.Tag=waiting?currentJobId:null;
+        if(!waiting)return;
+        var confirm=platformActions["kuaishou"].Event.Code=="save_permission_unknown";
+        KuaishouReviewButton.Content=confirm?"已确认允许保存":"重试同一作品";
+        KuaishouReviewHint.Text=confirm?UserText.KuaishouConfirmSave:UserText.Error("ks_confirm_direct");
     }
 
     void KuaishouReview_Click(object sender,RoutedEventArgs e)=>Start(async()=>{
         if(KuaishouReviewButton.Tag is not string id||!WaitingForKuaishou(id))
             throw new InvalidOperationException("本次快手确认已结束，请核对当前任务。");
         KuaishouReviewButton.IsEnabled=false;
-        await services.Hub.SendControlAsync(new{command="continue"},expectedJobId:id);
+        var prompt=platformActions["kuaishou"].Event;
+        if(prompt.Code=="save_permission_unknown")
+            await services.Hub.SendControlAsync(new{command="continue",inputId=prompt.InputId},expectedJobId:id);
+        else await services.Hub.SendControlAsync(new{command="continue"},expectedJobId:id);
         RefreshKuaishouReview();
     });
 

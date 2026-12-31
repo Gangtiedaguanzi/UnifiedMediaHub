@@ -46,7 +46,7 @@ public sealed class HubCoordinator : IAsyncDisposable
         if(op.Platform=="kuaishou"&&reason=="auth_required")message=UserText.KuaishouLogin;
         if(op.Platform=="kuaishou"&&reason=="media_unsupported")message=UserText.KuaishouUnsupported;
         if(op.Platform=="kuaishou"&&status=="completed"&&repository.GetJob(op.JobId)?.Completeness!="complete")
-            message=op.Kind=="scan"?"已识别可保存的文件，页面未确认总数。请核对清单后再下载。":"已保存清单中的文件，页面未确认作品的文件总数。";
+            message=op.Kind=="scan"?"已识别作品，页面未确认文件总数。请核对清单和保存许可后再下载。":"已保存清单中的文件，页面未确认作品的文件总数。";
         if(op.SaveCaptions&&op.CaptionItems.Count>0)
             message="媒体 · "+message+" "+(op.CaptionSummary??"本次未继续保存文案。");
         try{repository.UpdateJob(op.JobId,status,message,reasonCode:reason,clearReason:reason==null);}
@@ -123,10 +123,14 @@ public sealed class HubCoordinator : IAsyncDisposable
             if(!enabled||active==null||active.Cancel.IsCancellationRequested||!active.AwaitingInput)throw new InvalidOperationException("没有等待输入的任务。");
             if(expectedJobId!=null&&expectedJobId!=active.JobId)throw new InvalidOperationException("等待确认的任务已更换，请核对当前任务。");
             var value=JsonSerializer.SerializeToElement(control,HubJson.Options);var command=value.GetProperty("command").GetString();
+            if(active.Platform=="kuaishou"&&active.ReasonCode=="save_permission_unknown"&&
+               (command!="continue"||active.InputId==null||!value.TryGetProperty("inputId",out var saveId)||saveId.GetString()!=active.InputId))
+                throw new InvalidOperationException("快手保存确认已变化，请核对当前作品。");
             if(command is "input" or "resend"){
                 if(active.InputId==null||!value.TryGetProperty("inputId",out var id)||id.GetString()!=active.InputId)throw new InvalidOperationException("此输入请求已结束，请使用当前提示。");
                 if(command=="resend"&&!(active.Delivery?.CanResend(DateTimeOffset.UtcNow-active.PromptReceived)??false))throw new InvalidOperationException(UserText.Error("resend_unavailable"));
             }
+            if(active.Platform=="kuaishou"&&active.ReasonCode=="save_permission_unknown")active.Detail=null;
             active.AwaitingInput=false;
             // Capture the waiting session before another operation can replace it.
             return runner.SendControlAsync(control,ct);
@@ -331,6 +335,10 @@ public sealed class HubCoordinator : IAsyncDisposable
                         if(evt.InputId!=null&&(!Guid.TryParseExact(evt.InputId,"D",out _)))throw new InvalidDataException("Invalid input ID.");
                         op.InputId=evt.InputId;op.Delivery=evt.Delivery;op.PromptReceived=DateTimeOffset.UtcNow;
                         op.ReasonCode=UserText.SafeCode(evt.Code)??"operation_failed";op.AwaitingInput=evt.AwaitingInput==true;op.HadInputWait|=op.AwaitingInput;
+                        if(job.Source.Platform=="kuaishou"&&op.AwaitingInput&&op.ReasonCode=="save_permission_unknown")
+                            op.Detail=UserText.KuaishouConfirmSave;
+                        if(job.Source is {Platform:"x",Kind:"profile"} && op.Kind=="scan" && !op.AwaitingInput && op.ReasonCode=="history_unproven")
+                            op.Detail=UserText.XProfileEmpty;
                         if(op.ReasonCode=="rate_limited"&&evt.RetryAfterSeconds is >0 and <=86400)op.Detail=UserText.RateLimited(evt.RetryAfterSeconds.Value,DateTimeOffset.Now);
                         repository.UpdateJob(job.Id,"needs_action",op.Detail??UserText.Error(op.ReasonCode),reasonCode:op.ReasonCode);
                         if(CanProjectScan(op,evt)){op.Checkpoint=op.Checkpoint! with{Phase="waiting",UpdatedAt=DateTimeOffset.UtcNow};FlushScanProgress(op,true);}
@@ -593,7 +601,7 @@ public sealed class HubCoordinator : IAsyncDisposable
                 foreach(var m in item.Media)
                 {
                     m.ReuseFrom=null;m.ReuseSha256=null;m.ReuseBytes=null;
-                    var receipt=await FindReusableAsync(item.Key,m.Index,m.Kind,job.DownloadRoot,destination,ct).ConfigureAwait(false);
+                    var receipt=await FindReusableAsync(item.Key,m,job.DownloadRoot,destination,ct).ConfigureAwait(false);
                     if(receipt==null){remaining.Add(m);continue;}
                     if(!Within(destination,receipt.FilePath))
                     {m.ReuseFrom=receipt.FilePath;m.ReuseSha256=receipt.Sha256.ToLowerInvariant();m.ReuseBytes=receipt.Bytes;remaining.Add(m);continue;}
@@ -609,15 +617,17 @@ public sealed class HubCoordinator : IAsyncDisposable
         }
         if(batch.Count>0) batches.Add(batch); return batches;
     }
-    async Task<DownloadReceipt?> FindReusableAsync(string key,int index,string kind,string root,string destination,CancellationToken ct)
+    async Task<DownloadReceipt?> FindReusableAsync(string key,MediaAsset asset,string root,string destination,CancellationToken ct)
     {
         // A newer receipt from another job must not hide an intact file in this category.
         var seen=new HashSet<string>(OperatingSystem.IsWindows()?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
         var otherCategories=new List<DownloadReceipt>();
-        foreach(var candidate in repository.SavedReceiptCandidates(key,index))
+        var desired=key.StartsWith("kuaishou:",StringComparison.Ordinal)?asset:null;
+        foreach(var candidate in repository.SavedReceiptCandidates(key,asset.Index))
         {
             ct.ThrowIfCancellationRequested();
-            if(HubRepository.RequiresMediaKind(key)&&candidate.MediaKind!=kind)continue;
+            if(HubRepository.RequiresMediaKind(key)&&candidate.MediaKind!=asset.Kind)continue;
+            if(desired?.ExpectedBytes is >0 && candidate.Bytes!=desired.ExpectedBytes)continue;
             string file;
             try
             {
@@ -627,10 +637,10 @@ public sealed class HubCoordinator : IAsyncDisposable
             catch(Exception e)when(e is ArgumentException or NotSupportedException or PathTooLongException){continue;}
             if(!Within(root,file)||!seen.Add(file))continue;
             if(!Within(destination,file)){otherCategories.Add(candidate);continue;}
-            if(await HashMatchesAsync(candidate,ct).ConfigureAwait(false))return candidate;
+            if(await HashMatchesAsync(candidate,ct,desired).ConfigureAwait(false))return candidate;
         }
         foreach(var candidate in otherCategories)
-            if(await HashMatchesAsync(candidate,ct).ConfigureAwait(false))return candidate;
+            if(await HashMatchesAsync(candidate,ct,desired).ConfigureAwait(false))return candidate;
         return null;
     }
     static bool DownloadRootAvailable(string root)
@@ -639,7 +649,7 @@ public sealed class HubCoordinator : IAsyncDisposable
         catch(Exception e)when(e is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException){return false;}
     }
     static bool Within(string root,string file)=>Path.GetFullPath(file).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
-    static async Task<bool> HashMatchesAsync(DownloadReceipt receipt,CancellationToken ct)
+    static async Task<bool> HashMatchesAsync(DownloadReceipt receipt,CancellationToken ct,MediaAsset? desired=null)
     {
         ct.ThrowIfCancellationRequested();
         if(receipt.Bytes<=0 || receipt.Sha256 is not {Length:64} || !receipt.Sha256.All(Uri.IsHexDigit))return false;
@@ -652,6 +662,16 @@ public sealed class HubCoordinator : IAsyncDisposable
             if((File.GetAttributes(receipt.FilePath)&(FileAttributes.ReparsePoint|FileAttributes.Directory|FileAttributes.Device))!=0)return false;
             await using var stream=new FileStream(receipt.FilePath,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.Asynchronous|FileOptions.SequentialScan);
             if(stream.Length!=receipt.Bytes)return false;
+            // The gallery often declares dimensions without a file length.
+            // A valid digest for a smaller picture cannot prove the new size.
+            if(desired is {Kind:"image",Width:>0,Height:>0})
+            {
+                var header=new byte[(int)Math.Min(stream.Length,65536)];
+                await stream.ReadExactlyAsync(header,ct).ConfigureAwait(false);
+                if(PreviewImage.TryGetDimensions(header,out var w,out var h)&&
+                    (long)w*h<(long)desired.Width.Value*desired.Height.Value)return false;
+                stream.Position=0;
+            }
             var hash=await SHA256.HashDataAsync(stream,ct).ConfigureAwait(false);
             return Convert.ToHexString(hash).Equals(receipt.Sha256,StringComparison.OrdinalIgnoreCase);
         }

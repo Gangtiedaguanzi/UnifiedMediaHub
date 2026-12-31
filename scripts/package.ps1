@@ -6,7 +6,7 @@ $preview=$PSBoundParameters.ContainsKey('PreviewSourceSha256')
 $destination='artifacts/isolated-install'
 $verification='local-unpublished'
 if($preview){
- if($Version -cne '0.2.0-preview.1' -or $PreviewSourceSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid preview version or source digest.'}
+ if($Version -cne '0.2.0-preview.2' -or $PreviewSourceSha256 -cnotmatch '^[a-f0-9]{64}$'){throw 'Invalid preview version or source digest.'}
  $destination='artifacts/preview-install'
  $verification='source-included'
 }elseif($Version -cne 'rights-lab.1'){throw 'Invalid version. Use rights-lab.1 only.'}

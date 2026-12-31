@@ -541,7 +541,7 @@
         <Border x:Name="KuaishouReview" Visibility="Collapsed" Margin="0,7,0,0" Padding="12,6,6,6" CornerRadius="7" Background="{DynamicResource Subtle}">
          <DockPanel>
           <Button x:Name="KuaishouReviewButton" DockPanel.Dock="Right" Content="重试同一作品" Click="KuaishouReview_Click" Style="{StaticResource Primary}" Margin="8,0,0,0"/>
-          <TextBlock Text="快手分享页跳转后没有响应。可在 90 秒内确认打开同一作品的官方页面，仍会核对保存许可。" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <TextBlock x:Name="KuaishouReviewHint" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
          </DockPanel>
         </Border>
         <Border x:Name="DouyinReview" Visibility="Collapsed" Margin="0,7,0,0" Padding="12,6,6,6" CornerRadius="7" Background="{DynamicResource Subtle}">
@@ -605,7 +605,7 @@
            <DataGridTextColumn Header="保存状态" Binding="{Binding Result}" Width="170" IsReadOnly="True" ElementStyle="{StaticResource ItemResultCell}"/>
           </DataGrid.Columns>
          </DataGrid>
-         <Viewbox StretchDirection="DownOnly" Margin="0,6" IsHitTestVisible="False">
+         <Viewbox StretchDirection="DownOnly" Margin="0,6">
           <StackPanel x:Name="EmptyState" HorizontalAlignment="Center">
            <Canvas x:Name="EmptyIcon" Width="104" Height="78" HorizontalAlignment="Center" Margin="0,0,0,14">
             <!-- An empty inbox and media sheet, drawn locally. -->
@@ -628,10 +628,19 @@
               <Style.Triggers>
                <DataTrigger Binding="{Binding SelectedIndex, ElementName=SourceMode}" Value="1"><Setter Property="Text" Value="选择平台和内容，扫描后在这里核对作品。"/></DataTrigger>
                <DataTrigger Binding="{Binding SelectedIndex, ElementName=SourceMode}" Value="2"><Setter Property="Text" Value="读取聊天列表，选中一个聊天后扫描媒体。"/></DataTrigger>
-               <DataTrigger Binding="{Binding Tag, ElementName=MasterButton}" Value="off"><Setter Property="Text" Value="打开右上角的总开关，再扫描要保存的内容。"/></DataTrigger>
+               <DataTrigger Binding="{Binding Tag, ElementName=MasterButton}" Value="off"><Setter Property="Text" Value="开启总开关后，选择要扫描的链接、收藏或聊天。"/></DataTrigger>
               </Style.Triggers>
              </Style></TextBlock.Style>
             </TextBlock>
+            <Button x:Name="EmptyEnableButton" HorizontalAlignment="Center" Content="开启总开关" Margin="0,14,0,0"
+                    Click="Master_Click" IsEnabled="{Binding IsEnabled, ElementName=MasterButton}">
+             <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Primary}">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding Tag, ElementName=MasterButton}" Value="off"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+              </Style.Triggers>
+             </Style></Button.Style>
+            </Button>
            </StackPanel>
           </StackPanel>
          </Viewbox>
@@ -768,7 +777,7 @@
          <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
           <TextBlock Text="扫描上限" Style="{StaticResource FieldLabel}"/>
-          <StackPanel Grid.Column="1" Orientation="Horizontal"><TextBox x:Name="ScanLimit" AutomationProperties.Name="扫描上限" Width="100" Text="0"/><TextBlock Text="条，填 0 表示不限" Style="{StaticResource FieldLabel}" Foreground="{DynamicResource Faint}" Margin="12,0,0,0"/></StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal"><TextBox x:Name="ScanLimit" AutomationProperties.Name="扫描上限" Width="100" Text="0"/><TextBlock Text="条，填 0 使用各来源的默认上限" Style="{StaticResource FieldLabel}" Foreground="{DynamicResource Faint}" Margin="12,0,0,0"/></StackPanel>
          </Grid>
          <Border Style="{StaticResource RowLine}"/>
          <CheckBox x:Name="FolderPerTaskBox" Style="{StaticResource Switch}" IsChecked="True" Content="每个任务使用独立文件夹，文件平铺存放"/>

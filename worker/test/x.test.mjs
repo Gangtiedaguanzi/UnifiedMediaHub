@@ -37,6 +37,17 @@ test('X single with only queue reports embedded_unsupported',async t=>{
  const f=await galleryFixture(t,[[6,'https://x.com/i/cards/1',{}]]);
  const result=await f.adapter.scan(f.ctx);assert.equal(result.status,'needs_action');assert.equal(result.reasonCode,'embedded_unsupported');
 });
+test('X profile with no usable posts cannot report a successful scan',async t=>{
+ for(const [rows,why] of [[[],'history_unproven'],[[[-1,{error:'AuthRequired',message:'Login'}]],'auth_required'],
+   [[[-1,{error:'NotFoundError',message:'unavailable'}]],'work_unavailable']]){
+  const f=await galleryFixture(t,rows,{kind:'profile',url:'https://x.com/fixture'});
+  const result=await f.adapter.scan(f.ctx);
+  assert.equal(result.status,'needs_action');
+  assert.equal(result.reasonCode,why);
+  assert.equal(f.events.filter(e=>e.type==='item').length,0);
+  assert.equal(f.calls(),1);assert.equal(f.transfers(),0);
+ }
+});
 test('profile rate limit mid-scan keeps items and stops',async t=>{
  const f=await galleryFixture(t,[galleryMedia('1234567890123456789'),galleryMedia('1234567890123456790'),[-1,{error:'AbortExtraction',message:'Rate limit exceeded'}]],{kind:'profile',url:'https://x.com/fixture'});
  const result=await f.adapter.scan(f.ctx);assert.equal(result.status,'needs_action');assert.equal(result.reasonCode,'rate_limited');assert.equal(f.events.filter(e=>e.type==='item').length,2);assert.equal(f.calls(),1);

@@ -8,6 +8,46 @@ namespace UnifiedMediaHub.Tests;
 public sealed class KuaishouCoreTests
 {
     [Theory]
+    [InlineData("[https://v.kuaishou.com/Test_A](https://v.kuaishou.com/Test_A)", "https://v.kuaishou.com/Test_A")]
+    [InlineData("https://v.kuaishou.com/Test_A。", "https://v.kuaishou.com/Test_A")]
+    [InlineData("https://v.kuaishou.com/Test_A，复制链接打开快手", "https://v.kuaishou.com/Test_A")]
+    [InlineData("分享 https://v.kuaishou.com/Test_A，打开快手看看！", "https://v.kuaishou.com/Test_A")]
+    [InlineData("[https://www.kuaishou.com/photo/A?photoId=A&shareId=test](https://www.kuaishou.com/photo/A?photoId=A&shareId=test)", "https://www.kuaishou.com/photo/A")]
+    public void CopiedKuaishouLinkStillIdentifiesOneWork(string text, string expected)
+    {
+        Assert.True(SourceClassifier.TryClassify(text, out var source, out var error), error);
+        Assert.Equal(("kuaishou", "single", expected), (source!.Platform, source.Kind, source.Url));
+    }
+
+    [Theory]
+    [InlineData("[https://v.kuaishou.com/A](https://v.kuaishou.com/B)")]
+    [InlineData("https://v.kuaishou.com/A，打开快手https://v.kuaishou.com/B")]
+    [InlineData("https://v.kuaishou.com/A。/B")]
+    [InlineData("https://v.kuaishou.com/A，打开快手#B")]
+    [InlineData("https://www.kuaishou.com/photo/A，打开快手?photoId=B")]
+    [InlineData("[https://v.kuaishou.com/A](https://v.kuaishou.com/a)")]
+    [InlineData("[https://v.kuaishou.com/A](https://other.example/A)")]
+    [InlineData("[https://www.kuaishou.com/photo/A?photoId=B](https://www.kuaishou.com/photo/A?photoId=B)")]
+    [InlineData("[https://v.kuaishou.com/A](https://v.kuaishou.com/A) https://v.kuaishou.com/B")]
+    [InlineData("https://www.kuaishou.com/photo/A?photoId=B")]
+    [InlineData("https://www.kuaishou.com/short-video/A?photoId=A&photoId=B")]
+    [InlineData("https://www.kuaishou.com/photo/A?%70hotoId=B")]
+    [InlineData("https://www.kuaishou.com/photo/A?PhotoId=B")]
+    public void RejectConflictingWorkBeforeDiscardingTrackingParameters(string url)
+    {
+        Assert.False(SourceClassifier.TryClassify(url, out var source, out _));
+        Assert.Null(source);
+    }
+
+    [Fact]
+    public void MatchingWorkQueryIsAcceptedWithoutPersistingTrackingData()
+    {
+        const string url = "https://www.kuaishou.com/short-video/Ab_1";
+        Assert.True(SourceClassifier.TryClassify(url + "?photoId=Ab_1&shareId=abc", out var source, out _));
+        Assert.Equal(url,source!.Url);
+    }
+
+    [Theory]
     [InlineData("https://www.kuaishou.com/short-video/AB-_12")]
     [InlineData("https://www.kuaishou.com/photo/Ab/")]
     [InlineData("https://v.kuaishou.com/K_1")]

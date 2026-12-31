@@ -1,10 +1,13 @@
 import { ActionRequired } from './source-resolution.mjs';
 import { classifyBarrier } from './browser.mjs';
 import { kuaishouRoute, trustedKuaishouMedia } from './kuaishou-url.mjs';
+import {shareMedia} from './kuaishou-share.mjs';
 import { bounded, pause } from './source-observation.mjs';
 
 const stop = code => { throw new ActionRequired(code, code); };
 const images = new Set(['jpg','jpeg','png','webp','gif']);
+const typedFiles = new Map([['video/mp4','mp4'],['video/quicktime','mov'],['video/webm','webm'],
+  ['image/jpeg','jpg'],['image/png','png'],['image/webp','webp'],['image/gif','gif']]);
 const extensionOf = name => /\.([a-z0-9]+)$/i.exec(name??'')?.[1]?.toLowerCase();
 
 // Runs inside the ordinary document. Separate layout hints from download authority. Never read
@@ -127,17 +130,57 @@ function readDocument(id, doc=document) {
     }
     if(result.text.length>64000)result.incomplete=true;
   }
-  const saveLabel=/^(下载|保存)(到本地|到相册|原文件|原图|视频|图片|作品)?$|^download( original)?$/i;
+  const saveLabel=/^(下载|保存)(原文件|原图|视频|图片|作品)?(到本地|到相册)?$|^download( original)?$/i;
   const labelOf=el=>el.innerText?.trim()||el.getAttribute('aria-label')?.trim()||'';
   // A tooltip can explain a control, but cannot authorize a new file.
   const saveHint=el=>['aria-label','title'].some(attr=>saveLabel.test(el.getAttribute(attr)?.trim()));
   const accessory=label=>/二维码|分享码|封面|头像|海报|(?:^|[^a-z0-9])(?:qr(?:[ _-]?code)?|cover|poster|avatar)(?![a-z])/i.test(label??'');
   function shareAsset(a){
     if(accessory(a.innerText)||['aria-label','title','download'].some(attr=>accessory(a.getAttribute(attr))))return true;
+    // A generic "download" label is common on share artwork. Inspect the path,
+    // never use query parameters or a filename to infer permission.
+    try{if(accessory(decodeURIComponent(new URL(a.href).pathname)))return true;}catch{return true;}
     for(const img of a.querySelectorAll?.('img[alt]')??[]){
       if(accessory(img.getAttribute('alt')))return true;
     }
     return false;
+  }
+  // Some menus are placed directly under the document body. Only an explicit
+  // one-to-one, currently expanded association can carry the work ID to them.
+  // A nearby element, the last hover or a matching filename is not a binding.
+  const popupOwners=new Map();
+  let triggers;
+  function controlOwner(el){
+    const direct=el.closest(marker);
+    if(direct)return direct;
+    const menu=el.closest('[role="menu"][id]');
+    if(!menu?.id||!visible(menu)||disabled(menu)||otherCard(menu))return null;
+    if(popupOwners.has(menu))return popupOwners.get(menu);
+    popupOwners.set(menu,null);
+    if(!triggers){
+      triggers=new Map();
+      const ids=new Set(),duplicates=new Set();
+      for(const node of doc.querySelectorAll('[id]')){
+        if(ids.has(node.id))duplicates.add(node.id);
+        ids.add(node.id);
+      }
+      for(const node of doc.querySelectorAll('[aria-controls]')){
+        for(const key of node.getAttribute('aria-controls').trim().split(/\s+/))
+          triggers.set(key,duplicates.has(key)||triggers.has(key)?null:node);
+      }
+    }
+    const trigger=triggers.get(menu.id);
+    if(!trigger)return null;
+    if(trigger.getAttribute('aria-controls')!==menu.id||trigger.getAttribute('aria-expanded')!=='true'||
+      !trigger.matches('button,[role="button"]')||!['menu','true'].includes(trigger.getAttribute('aria-haspopup'))||
+      !/^(分享|更多|share|more)$/i.test(labelOf(trigger)||trigger.getAttribute('title')?.trim())||
+      !visible(trigger)||disabled(trigger)||otherCard(trigger))return null;
+    const owner=trigger.closest(marker);
+    if(!owner||!bound(owner))return null;
+    observe(menu);
+    observe(trigger);
+    popupOwners.set(menu,owner);
+    return owner;
   }
   for (const owner of doc.querySelectorAll(marker)) {
     if (bound(owner)) {
@@ -148,7 +191,7 @@ function readDocument(id, doc=document) {
   // Slots can outlive their download anchors. They set a lower bound only,
   // never a grant or proof that the last visible slot is the last file.
   for(const card of doc.querySelectorAll('[data-media-index],[data-gallery-count],[data-media-count],[data-media-total]')){
-    const owner=card.closest(marker);
+    const owner=controlOwner(card);
     if(!owner||!bound(owner)||otherCard(card))continue;
     observe(card);
     const index=card.getAttribute('data-media-index');
@@ -160,7 +203,7 @@ function readDocument(id, doc=document) {
   for(const el of doc.querySelectorAll('button,[role="button"],[role="menuitem"]')){
     if(!visible(el)||el.closest('a[href]'))continue;
     if(otherCard(el))continue;
-    const owner=el.closest(marker);
+    const owner=controlOwner(el);
     const label=labelOf(el);
     if(!owner){if(!disabled(el)&&saveLabel.test(label))result.unbound++;continue;}
     if(!bound(owner))continue;
@@ -175,7 +218,7 @@ function readDocument(id, doc=document) {
   }
   for (const a of doc.querySelectorAll('a[href]')) {
     if(otherCard(a))continue;
-    const owner = a.closest(marker);
+    const owner = controlOwner(a);
     if (!owner) {
       if(visible(a)&&!disabled(a)&&(a.hasAttribute('download')||saveLabel.test(labelOf(a)))&&!shareAsset(a))result.unbound++;
       continue;
@@ -190,7 +233,8 @@ function readDocument(id, doc=document) {
     result.text+='\n'+label.slice(0,160);
     if (result.text.length>64000) { result.incomplete=true; break; }
     if(shareAsset(a))continue;
-    if (!a.hasAttribute('download') && !saveLabel.test(label)) {
+    const saveText=label.replace(/[\r\n]+/g,'').trim();
+    if (!a.hasAttribute('download') && !saveLabel.test(saveText)) {
       if(saveHint(a))result.buttons++;
       continue;
     }
@@ -204,7 +248,8 @@ function readDocument(id, doc=document) {
       if(index!=null&&index!==position)result.incomplete=true;
       index=position;
     }
-    result.files.push({url:a.href,index,filename:a.getAttribute('download')?.slice(0,255)});
+    result.files.push({url:a.href,index,filename:a.getAttribute('download')?.slice(0,255),
+      type:a.getAttribute('type')?.trim().toLowerCase()});
   }
   return result;
 }
@@ -279,29 +324,43 @@ function alternatePage(link,id,direct,usedMobile) {
   if(!usedMobile&&mobileLanding(url)?.id===id&&new URL(url).search==='?photoId='+id)return url;
 }
 
-function permittedItem(doc, id, routeFor, mobile) {
+function permittedItem(doc, id, routeFor, mobile, share) {
   const route = routeFor(doc.url);
   if (doc.conflict || route?.id!==id || (doc.canonical && routeFor(doc.canonical)?.id!==id)) stop('source_changed');
   // Line breaks inside a restriction must not let an older link through.
   const notice=doc.text.replace(/\s+/g,'');
-  if (/(?:禁止|未允许|不允许|不支持|无法|不可|未开启|已关闭|关闭了|限制了|不提供)(?:他人|他人将作品|该作品|作品|视频|图片)?(?:下载|保存)|(?:下载|保存)(?:权限)?已关闭/.test(notice)||
+  if (/(?:禁止|未允许|不允许|不支持|无法|不可|未开启|已关闭|关闭了|限制了|不提供)(?:他人|其他人|其他用户|别人)?(?:将作品|该作品|作品|视频|图片)?(?:下载|保存)|(?:下载|保存)(?:权限)?已关闭/.test(notice)||
       /download(?:ing)?\s+(?:is\s+)?(?:disabled|not\s+allowed)/i.test(doc.text))
     stop('save_forbidden');
-  if (/登录后(?:才可|才能|可)?(?:下载|保存|查看)/.test(notice)) stop('auth_required');
+  if (/请先登录|登录后(?:才可|才能|可)?(?:下载|保存|查看|观看)/.test(notice)) stop('auth_required');
+  if (/滑块验证|请完成.{0,24}验证|安全验证/.test(notice)) stop('challenge');
+  if (/(?:访问|请求|操作)(?:过于)?频繁/.test(notice)) stop('rate_limited');
   if (/作品(?:已删除|已失效|不存在|已下架)|链接已失效|内容已删除/.test(doc.text)) stop('work_unavailable');
   const barrier = classifyBarrier({text:doc.text});
   if (barrier) stop(barrier==='unavailable'?'work_unavailable':barrier);
-  if (/(?:仅支持|仅可|只能|仅限)(?:在)?快手(?:App|客户端|应用)(?:内|中)?(?:下载|保存)/i.test(notice)) stop('app_required');
+  if (/(?:仅支持|仅可|只能|仅限|仅允许)(?:在)?快手(?:App|客户端|应用)(?:内|中)?(?:下载|保存)/i.test(notice)) stop('app_required');
+  if(share&&!doc.files.length&&!doc.incomplete&&!doc.loading&&doc.minimum<=share.length&&(!doc.total||doc.total===share.length)){
+    if(/仅支持(?:在)?快手(?:App|客户端)/i.test(notice))stop('app_required');
+    const first=share[0];
+    const size=first.width&&first.height?' · '+first.width+' × '+first.height:'';
+    const fps=first.fps?' · '+first.fps+' 帧/秒':'';
+    return {platform:'kuaishou',key:'kuaishou:'+id,contentId:id,sourceUrl:route.url,
+      title:(first.kind==='image'?'快手图集 · '+share.length+' 张':'快手视频'+size+fps)+' · 下载前需要确认',
+      thumbnailUrl:null,mediaResolved:true,media:share,selected:true,requiresSaveConfirmation:true};
+  }
   if (!doc.files.length && /(?:打开|在|前往|去|使用)\s*快手\s*(?:App|客户端|应用)\s*(?:内|中)?\s*(?:查看|观看|打开|播放|继续|看)|仅支持(?:在)?快手(?:App|客户端)/i.test(doc.text)) stop('app_required');
   if (doc.incomplete) stop('save_permission_unknown');
   if (doc.loading || !doc.files.length || (doc.total && doc.files.length!==doc.total)) return null;
   const media = doc.files.map(file => {
     if (!trustedKuaishouMedia(file.url)) stop('save_permission_unknown');
     const url = new URL(file.url);
-    const extension = extensionOf(url.pathname) ?? extensionOf(file.filename);
+    // A typed download can use an opaque delivery URL. An unsupported path
+    // suffix (e.g. a playlist) must never be disguised by the MIME hint.
+    const declared=typedFiles.get(file.type);
+    const extension = extensionOf(url.pathname) ?? extensionOf(file.filename) ?? declared;
     const kind = images.has(extension) ? 'image' :
       ['mp4','mov','webm'].includes(extension) ? 'video' : null;
-    if (!kind) stop('media_unsupported');
+    if (!kind||declared&&(images.has(declared)!==(kind==='image'))) stop('media_unsupported');
     // Multiple files require explicit positions. DOM ordering can change between attempts.
     if (file.index==null && doc.files.length===1) return {index:1, kind, extension, url:url.href};
     if (!/^[1-9]\d{0,2}$/.test(file.index)) stop('save_permission_unknown');
@@ -309,6 +368,26 @@ function permittedItem(doc, id, routeFor, mobile) {
   }).sort((a,b)=>a.index-b.index);
   if (media.some((a,i)=>a.index!==i+1) || new Set(media.map(a=>a.url)).size!==media.length)
     stop('save_permission_unknown');
+  if (share) {
+    // Compare full lists before applying a resume mask. With no declared
+    // total, let the existing bounded wait handle links still being rendered.
+    if (!doc.total && media.length<share.length) return null;
+    if (media.length!==share.length ||
+        media.some((file,i)=>file.index!==share[i].index || file.kind!==share[i].kind))
+      stop('media_selection_changed');
+    // A save link can have a different host or signature. A match to a
+    // different known slot is a veto, never permission to use a share URL.
+    if (media.length>1) {
+      const slots=new Map(share.map(a=>[new URL(a.url).href,a.index]));
+      const paths=share.map(a=>new URL(a.url).pathname);
+      const knownPaths=new Set(paths);
+      for (const [i,file] of media.entries()) {
+        const path=new URL(file.url).pathname;
+        if ((slots.has(file.url)&&slots.get(file.url)!==file.index) ||
+            (path!==paths[i]&&knownPaths.has(path))) stop('media_selection_changed');
+      }
+    }
+  }
   const preview = trustedKuaishouMedia(doc.preview) && !doc.preview.includes('?') &&
     images.has(extensionOf(new URL(doc.preview).pathname)) ? doc.preview : null;
   return {platform:'kuaishou', key:'kuaishou:'+id, contentId:id, sourceUrl:route.url,
@@ -430,7 +509,7 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
       armReview();
     } catch { otherResponse=true; }
   };
-  let id=expectedId, landed=false, rejected, hops=0, observing=false;
+  let id=expectedId, landed=false, rejected, hops=0, observing=false, share;
   const failed=request=>{
     try {
       if(request.isNavigationRequest()&&request.frame()===page.mainFrame())evidence.failed(request);
@@ -442,7 +521,11 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
     if(route?.id)return matchingPhotoId(raw,route.id,false)?route:null;
     return mobile?mobileLanding(raw):null;
   };
-  const intercept = async ({frameId,requestId,request,redirectedRequestId}) => {
+  const intercept = async ({frameId,requestId,request,redirectedRequestId,resourceType}) => {
+    if(resourceType==='Media'){
+      await command(()=>guard.send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'})).catch(()=>{});
+      return;
+    }
     if (frameId===frameTree.frame.id) {
       let route=kuaishouRoute(request.url);
       if(route?.id&&!matchingPhotoId(request.url,route.id,false))route=null;
@@ -489,7 +572,14 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
   guard.on('Fetch.requestPaused',intercept);
   await command(()=>guard.send('Network.setBypassServiceWorker',{bypass:true}));
   await command(()=>guard.send('Network.setCacheDisabled',{cacheDisabled:true}));
-  await command(()=>guard.send('Fetch.enable',{patterns:[{urlPattern:'*',resourceType:'Document',requestStage:'Request'}]}));
+  const patterns=[{urlPattern:'*',resourceType:'Document',requestStage:'Request'}];
+  if(kuaishouRoute(source.url)?.short){
+    // A second Playwright route would compete with the guarded document
+    // redirects. Block automatic media loads in the same browser session.
+    await command(()=>guard.send('Network.setBlockedURLs',{urls:['*.mp4*','*.mp3*','*.m3u8*','*.m4s*','*.aac*','*.webm*']}));
+    patterns.push({urlPattern:'*',resourceType:'Media',requestStage:'Request'});
+  }
+  await command(()=>guard.send('Fetch.enable',{patterns}));
   signal?.throwIfAborted();
   try {
     // A deferred subresource may block DOMContentLoaded indefinitely. Check
@@ -512,6 +602,15 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
     if (barrier) stop(barrier);
     if (status!==200) stop(manual?'ks_manual_network':'ks_'+stage+'_network');
     if(!landed||!id||response.url&&routeFor(response.url())?.id!==id)stop('source_changed');
+    if(firstShortRequest&&mobileRequest&&stage==='mobile'&&hops===2&&response.text&&
+       mobileLanding(response.url())?.id===id&&response.url()===firstTarget){
+      const size=Number(response.headers?.()['content-length']??0);
+      if(size>=0&&size<=2_000_000){
+        const html=await bounded(()=>response.text(),signal,8000,'ks_mobile_timeout');
+        if(rejected||page.url()!==firstTarget)stop('source_changed');
+        share=shareMedia(html,id);
+      }
+    }
   } catch(error) {
     signal?.throwIfAborted();
     if (error instanceof ActionRequired) throw error;
@@ -611,7 +710,7 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
         }
       }
       let item;
-      try{item=permittedItem(doc,id,routeFor,mobile||fromMobile);}
+      try{item=permittedItem(doc,id,routeFor,mobile||fromMobile,share);}
       catch(error){
         // Keep observations for rejected candidates, never continue past a barrier.
         if(error.code==='save_permission_unknown'||error.code==='media_unsupported')record();
@@ -642,7 +741,8 @@ async function observeDocument(page, source, expectedId, signal, wait, fromMobil
           confirmed.some((m,i)=>m.kind!==item.media[i].kind))) throw new Error('media_selection_changed');
       if(!confirmed)record();
       confirmed=item.media;
-      return {...item,countVerified:declaredTotal===item.media.length};
+      return {...item,countVerified:declaredTotal===item.media.length||
+        (item.requiresSaveConfirmation===true&&item.media[0].kind==='image')};
     }
     record();
     if(!seenLinks&&last.ksPage==='ready'){

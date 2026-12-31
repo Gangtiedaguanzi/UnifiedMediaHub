@@ -34,6 +34,7 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
     public string QrFixtureMode {get;set;}="complete";
     public string ScanActionMode {get;set;}="none";
     public int Continues {get;private set;}
+    string? saveRequest;
     public async Task RunAsync(WorkerRequest request,Func<WorkerEvent,Task> emit,CancellationToken ct)
     {
         Requests++;
@@ -102,6 +103,12 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
         }
         if(request.Operation=="download")
         {
+            if(request.Source.Platform=="kuaishou"&&ScanActionMode=="ks-save"){
+                saveRequest=Guid.NewGuid().ToString();
+                await emit(new(){Type="needs_action",Code="save_permission_unknown",AwaitingInput=true,InputId=saveRequest});
+                if(await controls.Reader.ReadAsync(ct)!="continue")throw new InvalidOperationException("Unexpected save response.");
+                saveRequest=null;Continues++;
+            }
             if(request.Source.AccountId!=null)await emit(new(){RequestId=request.RequestId,Type="account",Platform=request.Source.Platform,Authenticated=true,AccountId="fixtureAccount"});
             if(request.CaptionsOnly&&CaptureDownloadsOnly)
             {
@@ -132,6 +139,8 @@ public sealed class FixtureWorker(string output) : IWorkerRunner
     {
         if(adapterLogin!=null)return adapterLogin.SendControlAsync(control,ct);
         using var data=JsonDocument.Parse(JsonSerializer.Serialize(control));
+        if(saveRequest!=null&&(!data.RootElement.TryGetProperty("inputId",out var value)||value.GetString()!=saveRequest))
+            throw new InvalidOperationException("Mismatched save confirmation.");
         // Never retain input text, even fixture input. Only the command is needed.
         return controls.Writer.WriteAsync(data.RootElement.GetProperty("command").GetString()!,ct).AsTask();
     }
@@ -146,7 +155,7 @@ internal static class SmokeHarness
     {
         if(File.Exists(Path.Combine(output,"x-login-guidance-probe"))){try{await XLoginGuidanceHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"bridge-probe"))){try{await BridgeHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
-        if(File.Exists(Path.Combine(output,"saved-folders-probe"))||File.Exists(Path.Combine(output,"saved-folders-rescan-probe"))){try{await SavedFoldersHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
+        if(File.Exists(Path.Combine(output,"saved-folders-probe"))||File.Exists(Path.Combine(output,"saved-folders-rescan-probe"))||File.Exists(Path.Combine(output,"ks-save-probe"))){try{await SavedFoldersHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"douyin-source-probe"))){try{services.Fixture!.Thumbnails.Add(SyntheticThumbnail(0));await DouyinSourceHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"source-wait-probe"))){try{await ManualSourceWaitHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
         if(File.Exists(Path.Combine(output,"readiness-probe"))){try{await ReadinessHarness.RunAsync(window,services,output);}catch(Exception e){File.WriteAllText(Path.Combine(output,"smoke-failure.txt"),e.ToString());Failed=true;}finally{window.Close();}return;}
@@ -168,7 +177,11 @@ internal static class SmokeHarness
             window.SourceMode.SelectedIndex=2;await Idle();Capture(window,Path.Combine(output,"01d-source-telegram.png"));
             window.SourceMode.SelectedIndex=0;await Idle();Check(fixture.Requests==0,"Switching source views started work");
             window.SourceUrl.Text="https://x.com/fixtureAuthor";Click(window.ScanButton);await window.LastAction;Check(fixture.Requests==0,"Disabled scan ran");
-            Click(window.MasterButton);await window.LastAction;Check(fixture.Requests==0,"Enabling started work");
+            var start=window.EmptyEnableButton;
+            Check(start.IsVisible && start.IsEnabled && start.IsHitTestVisible,"Empty list has no usable enable action");
+            Click(start);await window.LastAction;await Idle();
+            Check(services.Hub.Enabled&&fixture.Requests==0,"Enabling must not start work");
+            Check(!start.IsVisible,"Second master switch remained in the active list");
             Click(window.ScanButton);await window.LastAction;await Idle();Check(window.Rows.Count==80,"Scan UI failed");
             Click(window.SelectNoneButton);Check(window.Rows.All(r=>!r.Selected),"Select none failed");window.Rows[0].Selected=true;
             Click(window.DownloadButton);await window.LastAction;Check(fixture.Transfers==2,"Selection transfer broadened");

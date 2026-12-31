@@ -5,6 +5,7 @@ import { createReadStream } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { registerOwnedTemp } from './owned-temps.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {checkKuaishouFile} from './kuaishou-file.mjs';
 import {
   contentKey,
   relativeMediaPath,
@@ -74,7 +75,7 @@ export function mediaMagic(bytes, kind) {
 // Some note images are negotiated as WebP despite a .jpg path. Use the
 // verified bytes for the final name, including when linking a prior receipt.
 function imageAsset(item,asset,prefix) {
-  if(item.platform!=='xiaohongshu'||asset.kind!=='image'||!prefix)return asset;
+  if(!['xiaohongshu','kuaishou'].includes(item.platform)||asset.kind!=='image'||!prefix)return asset;
   const type=prefix.toString('latin1',0,12);
   let extension;
   if(type.startsWith('RIFF')&&type.slice(8)==='WEBP')extension='webp';
@@ -110,8 +111,12 @@ export async function tryReuseAsset({root,category='',folder='',item,asset,signa
     if(saved.bytes!==asset.reuseBytes||saved.sha256!==asset.reuseSha256.toLowerCase())throw new Error(failure);
     return saved;
   };
-  const prefix=item.platform==='xiaohongshu'&&asset.kind==='image'?Buffer.alloc(12):null;
-  await verified(source,'reuse_changed',prefix);
+  const prefix=item.platform==='kuaishou'||(item.platform==='xiaohongshu'&&asset.kind==='image')?Buffer.alloc(12):null;
+  const saved=await verified(source,'reuse_changed',prefix);
+  if(item.platform==='kuaishou'){
+    if(!mediaMagic(prefix,asset.kind))throw new Error('invalid_media');
+    await checkKuaishouFile(source,asset,prefix,saved.bytes,signal);
+  }
   const target=path.resolve(root,relativeMediaPath(item,imageAsset(item,asset,prefix),{category,folder,root}));
   await safeDirectory(path.dirname(target));await rejectLinks(target);signal?.throwIfAborted();
   const receipt=async(filePath,status,failure)=>({contentKey:contentKey(item),mediaIndex:asset.index,filePath,...await verified(filePath,failure),status});
@@ -265,6 +270,7 @@ async function downloadAttempt({
     await handle.close();
     handle = null;
     signal?.throwIfAborted();
+    if(item.platform==='kuaishou')await checkKuaishouFile(part,asset,first,bytes,signal);
     const actual=imageAsset(item,asset,first);
     if(actual!==asset){
       const target=path.resolve(root,relativeMediaPath(item,actual,{category,folder,root}));

@@ -23,6 +23,30 @@ internal static class SavedFoldersHarness
             window.HistoryGrid.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Control.MouseDoubleClickEvent});
         }
         async Task Wait(Func<bool> ready){var end=DateTime.UtcNow.AddSeconds(8);while(!ready()){if(DateTime.UtcNow>end)throw new TimeoutException("Offline folder UI fixture timed out.");await Task.Delay(30);}}
+        if(File.Exists(Path.Combine(output,"ks-save-probe"))){
+            fixture.ScanCount=1;fixture.CaptureDownloadsOnly=true;
+            Click(window.MasterButton);await window.LastAction;
+            window.SourceUrl.Text="[https://v.kuaishou.com/fixture/](https://v.kuaishou.com/fixture/)";
+            Check(fixture.Requests==0,"Pasting a formatted link started work.");
+            Click(window.ScanButton);await window.LastAction;
+            await Wait(()=>window.Rows.Count==1&&window.DownloadButton.IsEnabled);
+            fixture.ScanActionMode="ks-save";
+            Click(window.DownloadButton);var pending=window.LastAction;
+            var button=(Button)window.FindName("KuaishouReviewButton");
+            await Wait(()=>services.Hub.AwaitingInput&&button.IsVisible&&button.IsEnabled);
+            Check(fixture.CapturedDownloads.Count==0&&fixture.Continues==0&&!pending.IsCompleted,"Unconfirmed save was accepted.");
+            var job=services.Hub.ActiveJobId;
+            var rejected=false;
+            try{await services.Hub.SendControlAsync(new{command="continue",inputId=Guid.NewGuid().ToString()},expectedJobId:job);}
+            catch(InvalidOperationException){rejected=true;}
+            Check(rejected&&services.Hub.AwaitingInput,"A stale reply retired today's pending request.");
+            Click(button);await window.LastAction;await pending;
+            await Wait(()=>!services.Hub.AwaitingInput&&!button.IsVisible);
+            Check(fixture.Continues==1&&fixture.CapturedDownloads.Count==1&&fixture.Transfers==0,"Expected one synthetic download only.");
+            Click(window.MasterButton);await window.LastAction;
+            File.WriteAllText(Path.Combine(output,"ks-save-ui.json"),JsonSerializer.Serialize(new{checksPassed=failures.Count==0,fixture.Continues,fixture.Transfers,failures}));
+            return;
+        }
         services.Accounts.Add(new(){Platform="xiaohongshu",AccountId="fixtureAccount",DisplayName="离线合成账号"});
         services.Accounts.Add(new(){Platform="douyin",AccountId="fixtureAccount",DisplayName="离线合成账号"});
         await Task.Delay(400);Check(fixture.Requests==0,"Idle started an operation.");

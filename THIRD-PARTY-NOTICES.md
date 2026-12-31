@@ -1,4 +1,4 @@
-﻿# 第三方组件与许可证 · Windows 0.2.0-preview.1
+# 第三方组件与许可证 · Windows 0.2.0-preview.2
 
 本说明适用于 Windows x64 免安装包。主程序对应源码随包提供，可离线读取。主程序的 GPL-3.0-only 全文见 [LICENSE](LICENSE)，源码定位和包内组件清单见 [随附组件与对应源码](docs/third-party-notices.md)。以下是工程记录，不构成法律意见。
 

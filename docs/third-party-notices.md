@@ -1,10 +1,10 @@
-﻿# 随附组件与对应源码 · Windows 0.2.0-preview.1
+# 随附组件与对应源码 · Windows 0.2.0-preview.2
 
 主程序采用 GPL-3.0-only，全文见包根目录 `LICENSE`。各组件保留自己的许可证、声明和归属信息。
 
 ## 本次构建的源码
 
-免安装包的版本目录下，`notices/UnifiedMediaHub-0.2.0-preview.1-source.zip` 包含主程序、Worker、桥接、引擎补丁、测试和构建说明。直接解压即可阅读。版本标识为 `v0.2.0-preview.1`。源码压缩包的 SHA-256 记录在 `notices/source-index.json`，与桌面程序和 Core 程序集的产品版本后缀一致。安装和构建说明见源码内的 `docs/install.md`。
+免安装包的版本目录下，`notices/UnifiedMediaHub-0.2.0-preview.2-source.zip` 包含主程序、Worker、桥接、引擎补丁、测试和构建说明。直接解压即可阅读。版本标识为 `v0.2.0-preview.2`。源码压缩包的 SHA-256 记录在 `notices/source-index.json`，与桌面程序和 Core 程序集的产品版本后缀一致。安装和构建说明见源码内的 `docs/install.md`。
 
 ## 浏览器与桥接
 

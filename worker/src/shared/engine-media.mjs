@@ -45,12 +45,20 @@ export function telegramSource(source) {
   if (parts.length > 2) throw new Error('invalid_message');
   if (parts.length === 2) result.topicId = messageId(parts.shift());
   if (parts.length) result.messageId = messageId(parts.shift());
-  for (const [field,value] of [['messageId',source.messageId],['topicId',source.topicId],['topicId',u.searchParams.get('topic')],['topicId',u.searchParams.get('thread')]]) {
+  for (const [field,value] of [['messageId',source.messageId],['topicId',source.topicId]]) {
     if (value != null && value !== '') {
       const id = messageId(value);
       if (result[field] && result[field] !== id) throw new Error('peer_mismatch');
       result[field] = id;
     }
+  }
+  // Do not let an empty topic widen a request to the entire chat. Check all
+  // occurrences, including query aliases and older jobs saved by the desktop.
+  for(const [key,value] of u.searchParams){
+    if(key!=='thread'&&key!=='topic')continue;
+    const id=messageId(value);
+    if(result.topicId&&result.topicId!==id)throw new Error('peer_mismatch');
+    result.topicId=id;
   }
   if (source.kind === 'single' && !result.messageId) throw new Error('invalid_message');
   if (source.kind === 'topic' && !result.topicId) throw new Error('invalid_message');

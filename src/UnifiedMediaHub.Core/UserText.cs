@@ -4,8 +4,12 @@ public static class UserText
 {
     public const string KuaishouUnsupported="快手提供的文件格式暂不支持，已停止保存。";
     public const string KuaishouLogin="快手要求登录，本版本暂不接入快手账号。请在快手查看原作品及保存许可。";
+    public const string KuaishouConfirmSave="网页未确认保存权限。请在快手 App 核对这条作品，仅在确认允许下载到本地时继续。90 秒内不确认将停止。";
+    public const string XProfileEmpty="这次未读到可保存的 X 作者作品。请核对主页、内容可见范围和登录状态，或改用单条帖子链接。";
     public static string LoginAction(SourceRequest? source,string? code,bool waiting)
-        =>source?.Platform=="kuaishou"&&code=="auth_required"?KuaishouLogin:
+        =>source?.Platform=="kuaishou"&&code=="save_permission_unknown"&&waiting?KuaishouConfirmSave:
+        source is {Platform:"x",Kind:"profile"}&&code=="history_unproven"&&!waiting?XProfileEmpty:
+        source?.Platform=="kuaishou"&&code=="auth_required"?KuaishouLogin:
         source?.Platform=="kuaishou"&&code=="media_unsupported"?KuaishouUnsupported:source is {Platform:"x",Label:"手动登录"}&&code=="auth_required"
         ?waiting?"在打开的浏览器里登录 X，完成后点'我已完成登录'或直接关闭该窗口。":"没有检测到 X 登录。若推特一直停在'确认你的帐户'，可能是推特的风控，请稍后再试，或先在常用浏览器里完成验证。"
         :Error(code);
@@ -41,8 +45,8 @@ public static class UserText
         "ks_button_only"=>"当前快手作品有保存按钮，但未找到可核对的下载链接。请在快手原页面查看该按钮。",
         "ks_menu_only"=>"当前快手作品有菜单，但未确认可用的下载链接。请在快手原页面查看菜单中的保存选项。",
         "ks_unbound_save"=>"网页上有保存入口，但无法确认它属于当前快手作品。已停止保存。",
-        "ks_player_visible"=>"快手页面已显示播放器，但未确认当前作品允许保存。请在原页面查看分享菜单。",
-        "ks_share_visible"=>"快手页面已显示分享控件，但未确认当前作品的保存入口。请在原页面查看保存选项。",
+        "ks_player_visible"=>"快手网页显示了播放器，未找到可核对的原件下载入口。若手机快手有“下载到本地”，可在手机端保存。",
+        "ks_share_visible"=>"快手网页提供了分享，但未找到当前作品的下载入口。若手机快手有“下载到本地”，可在手机端保存。",
         "ks_before_timeout"=>"快手页面加载超时，尚未检测到主页面请求。",
         "ks_before_network"=>"快手页面加载时网络异常，尚未检测到主页面请求。",
         "ks_short_timeout"=>"已发出快手短链接请求，等待确认跳转时超时。",
@@ -54,11 +58,11 @@ public static class UserText
         "ks_recheck_timeout"=>"快手移动分享页未响应，重新核对同一作品的桌面页也超时了。",
         "ks_recheck_network"=>"快手移动分享页未响应，重新核对同一作品的桌面页时网络异常。",
         "ks_confirm_direct"=>"快手分享已跳转到作品页，但页面没有响应。可在 90 秒内确认用同一作品的官方页面重试一次。",
-        "ks_confirm_expired"=>"未确认重试，已停止本次操作。已保存的文件会保留。",
+        "ks_confirm_expired"=>"等待确认超时，已停止本次操作。已保存的文件会保留。",
         "ks_manual_timeout"=>"确认重试后，快手同一作品的官方页面仍超时。请先确认浏览器能打开原作品。",
         "ks_manual_network"=>"确认重试后，连接快手同一作品的官方页面时发生网络错误。请先确认浏览器能打开原作品。",
         "ks_chain_timeout"=>"进入快手桌面作品页前，跳转已用去至少一半的等待时间。整次导航超时，请稍后重试。",
-        "ks_direct_timeout"=>"等待快手桌面作品页的主文档完成导航时超时。",
+        "ks_direct_timeout"=>"快手电脑端作品页加载超时，未能核对下载权限。若手机快手有“下载到本地”，可在手机端保存。",
         "ks_direct_network"=>"已放行快手作品直链请求，等待页面主文档时网络异常。",
         "ks_intercept_timeout"=>"快手页面加载超时，浏览器尚未完成请求拦截指令。",
         "ks_intercept_network"=>"快手页面加载时网络异常，浏览器尚未完成请求拦截指令。",
@@ -89,12 +93,12 @@ public static class UserText
         "app_required"=>"此作品需要在快手 App 中查看，任务已停止。请在快手 App 中打开原作品，查看是否允许保存。",
         "save_permission_unknown"=>"未确认作品提供可用的保存入口，已停止。请在快手查看原作品的保存选项。",
         "save_forbidden"=>"该作品明确不允许保存，已停止。",
-        "unsupported_source"=>"快手目前仅支持单条作品链接，作者、喜欢和收藏列表暂未验证。",
+        "unsupported_source"=>"请打开要保存的快手视频或图集，点“分享 → 复制链接”，再粘贴单条作品链接。",
         "work_unavailable"=>"该作品已删除、不可见或链接已失效。请在浏览器确认链接后再手动重试；程序不会自动重试。",
         "embedded_unsupported"=>"该帖子的视频来自卡片、外链或引用帖，当前版本还不支持。请打开视频所在的原始帖子，复制它的链接后重试。",
         "sensitive_content"=>"该帖子被标记为敏感内容。需要在专用浏览器登录 X，并在账号设置中允许显示敏感内容，然后手动重试。",
         "media_unsupported"=>"这些消息里是文件、语音或贴纸等，本程序只下载图片和视频；其余勾选项已处理。",
-        "media_selection_changed"=>"刷新后，作品的文件清单或类型发生变化。已保留原清单和已保存的文件。请重新扫描并核对后再下载。",
+        "media_selection_changed"=>"作品的文件数量、类型或顺序不一致，已停止。已保存的文件会保留。请重新扫描并核对清单。",
         "work_unresolved"=>"没能在页面中解析出这条作品。请确认链接能在浏览器中正常打开，再手动重试。",
         "media_forbidden"=>"平台拒绝了媒体文件请求，已停止。可以稍后重试；如果持续出现，请把诊断报告发给维护者。",
         "source_tab_required"=>"尚未确认所选内容标签。请在专用浏览器选择对应的收藏或喜欢标签，内容出现后再继续。",
@@ -107,7 +111,7 @@ public static class UserText
         "source_changed"=>"页面来源、账号或标签发生变化，已停止采集。请重新确认来源后手动扫描。",
         "item_limit"=>"已达到所选扫描数量，请提高上限或缩小来源后重新扫描。",
         "scan_boundary"=>"已达到程序的有限扫描边界，请缩小来源或选择具体作品后重试。",
-        "history_unproven"=>"扫描完成。",
+        "history_unproven"=>"已列出本次读到的内容，未确认清单完整。",
         "network_error"=>"网络连接失败，任务已停止。检查网络后手动重试。",
         "delivery_unsupported"=>"Telegram 选择了本程序尚未支持的验证码渠道，本次登录已停止。请先在官方客户端处理，勿反复请求验证码。",
         "qr_expired"=>"二维码已过期，请重新点击扫码登录。",

@@ -21,6 +21,18 @@ public sealed class WholeFixTests:IDisposable
   if(code is "folder_unverified" or "folder_members_unavailable" or "media_forbidden")Assert.Equal("needs_action",again.GetJob(job.Id)!.Status);
  }
  [Fact]
+ public async Task EmptyXProfileDoesNotRecordACompletedScanOrWaitForUserInput(){
+  var job=Job();var runner=new FixtureRunner(async(_,emit,_)=>{
+   await emit(new(){Type="needs_action",Code="history_unproven"});
+   await emit(new(){Type="complete",Status="needs_action",ReasonCode="history_unproven",Completeness="partial"});
+  });
+  await using(var hub=Hub(runner)){hub.Enable();await hub.Submit(job.Id,"scan");Assert.False(hub.AwaitingInput);}
+  using var again=new HubRepository(Path.Combine(root,"hub.db"));again.Initialize();
+  var saved=again.GetJob(job.Id)!;
+  Assert.Equal("needs_action",saved.Status);Assert.Equal("history_unproven",saved.ReasonCode);
+  Assert.Empty(again.ListItems(job.Id));Assert.Empty(again.ListReceipts(job.Id));
+ }
+ [Fact]
  public async Task IdentityUnverifiedPersistsAsNeedsActionWithoutRawDiagnostic(){
   var job=Job();var runner=new FixtureRunner(async(_,emit,_)=>{
    await emit(new(){Type="needs_action",Code="identity_unverified",Message="SECRET signed identity URL"});

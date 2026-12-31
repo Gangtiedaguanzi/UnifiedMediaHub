@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { lstat, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adapters } from '../src/adapters/index.mjs';
@@ -14,8 +14,8 @@ import { eventWriter, validateRequest } from '../src/shared/protocol.mjs';
 const source = {platform:'kuaishou',kind:'single',url:'https://www.kuaishou.com/photo/Synthetic'};
 const clips = ['https://cdn.kwaicdn.com/one.mp4?sig=temporary', 'https://cdn.kwimgs.com/two.png'];
 const redirected = 'https://cdn.yximgs.com/one.mp4';
-// A synthetic container signature and a tiny PNG. These exercise file validation, not playback.
-const video = Buffer.from('000000186674797069736f6d0000020069736f6d6d703432','hex');
+const signature = Buffer.from('000000186674797069736f6d0000020069736f6d6d703432','hex');
+const video = await readFile(new URL('./fixtures/synthetic-grid.mp4',import.meta.url));
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
 const digest = data => createHash('sha256').update(data).digest('hex');
 
@@ -57,6 +57,44 @@ function syntheticBrowser(denied) {
   const browser={newPage:async()=>page,newCDPSession:async()=>guard,close:async()=>guard.removeAllListeners()};
   return browser;
 }
+
+test('Kuaishou rejects signature-only, clipped and wrong-kind bodies before publishing any file',async t=>{
+  const root=await isolatedRoot(t);
+  const input={root,signal:new AbortController().signal,item:{platform:'kuaishou',contentId:'Synthetic',sourceUrl:source.url}};
+  const token=Buffer.from(video);
+  const pos=token.indexOf('vide');
+  assert.ok(pos>0);
+  token.write('soun',pos,'ascii');
+  for(const [body,kind,extension] of [[signature,'video','mp4'],[video.subarray(0,video.length-64),'video','mp4'],
+    [video,'image','jpg'],[token,'video','mp4'],[video.subarray(0,32),'video','mp4']]){
+    const asset={index:1,kind,extension,url:clips[0]};
+    await assert.rejects(downloadAsset({...input,asset,fetchImpl:async()=>new Response(body)}),/invalid_media/);
+  }
+  assert.ok(!(await readdir(root,{recursive:true})).some(name=>/\.(?:jpg|mp4|part)$/.test(name)));
+});
+
+test('a truncated PNG or WebP with no content length cannot pass as a saved still',async t=>{
+  const root=await isolatedRoot(t);
+  const item={platform:'kuaishou',contentId:'Synthetic',sourceUrl:source.url};
+  const asset={index:1,kind:'image',extension:'jpg',url:clips[1]};
+  const fetch=body=>downloadAsset({root,item,asset,signal:new AbortController().signal,fetchImpl:async()=>new Response(body)});
+  for(const body of [image.subarray(0,image.length-12),Buffer.from('52494646400000005745425056503820','hex')])
+    await assert.rejects(fetch(body),/invalid_media/);
+  const receipt=await fetch(image);
+  assert.equal(receipt.status,'completed');
+  assert.equal(path.extname(receipt.filePath),'.png');
+  assert.deepEqual(await readFile(receipt.filePath),image);
+});
+test('matching length and hash cannot turn an old file header into a reusable video',async t=>{
+  const root=await isolatedRoot(t),reuseFrom=path.join(root,'old.mp4');
+  await writeFile(reuseFrom,signature);
+  const item={platform:'kuaishou',contentId:'Synthetic',sourceUrl:source.url};
+  const asset={index:1,kind:'video',extension:'mp4',url:clips[0],reuseFrom,reuseSha256:digest(signature),reuseBytes:signature.length};
+  let requests=0;
+  await assert.rejects(downloadAsset({root,item,asset,signal:new AbortController().signal,fetchImpl:async()=>{requests++;throw Error('unexpected')}}),/invalid_media/);
+  assert.equal(requests,0);
+  assert.deepEqual(await readFile(reuseFrom),signature);
+});
 
 test('Kuaishou public worker pipeline verifies files, retries only the missing index and rechecks permission before reuse',async t=>{
   const root=await isolatedRoot(t);

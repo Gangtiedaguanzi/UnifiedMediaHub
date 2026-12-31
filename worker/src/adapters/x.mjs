@@ -217,7 +217,9 @@ export function xAdapter({open=openBrowser,ordinary=ordinaryLogin,session=withEn
         const detail=m=>/rate limit/i.test(m)?'rate_limit':/Unable to retrieve Tweets from this timeline/i.test(m)?'timeline_unavailable':/Could not authenticate/i.test(m)?'not_authenticated':/protected|blocked/i.test(m)?'protected':/^(\d{3}) /.test(m)?'http_'+/^(\d{3})/.exec(m)[1]:'other';
         for(const e of result.errors.slice(0,3))ctx.diagnostics?.add({xEngineError:e.type,xSourceKind:source.kind,xEngineDetail:detail(String(e.message??''))});
         const reason=xEngineReason(result),single=source.kind==='single';
-        if(single&&(reason?.code==='rate_limited'||!result.items.length))throw new ActionRequired(reason?.code??'input_required');
+        if(source.kind==='profile'&&!result.items.length)throw new ActionRequired(reason?.code??'history_unproven');
+        if(single&&!result.items.length)throw new ActionRequired(reason?.code??'input_required');
+        if(single&&reason?.code==='rate_limited')throw new ActionRequired(reason.code);
         const limit=Math.min(source.maxItems||10000,10000),items=result.items.slice(0,limit);
         for(const item of items){ctx.signal?.throwIfAborted();await ctx.emit('item',{item});}
         if(!single&&['rate_limited','auth_required','sensitive_content'].includes(reason?.code))throw new ActionRequired(reason.code);

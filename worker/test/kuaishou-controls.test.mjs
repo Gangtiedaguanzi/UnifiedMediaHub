@@ -1,7 +1,12 @@
 import './fixtures/offline-network.mjs';
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {chromium} from 'playwright';
+import {downloadAsset} from '../src/shared/download.mjs';
 import {verifiedBrowser,selectBrowser} from '../src/shared/installed-browser.mjs';
 import {kuaishouAdapter} from '../src/adapters/kuaishou.mjs';
 import {DiagnosticCollector,diagnosticEntry} from '../src/shared/diagnostics.mjs';
@@ -18,7 +23,7 @@ before(async()=>{
 after(async()=>browser?.close());
 
 // Only synthetic documents enter the real browser. No player or download requests.
-async function scan(body,{realWait=false}={}){
+async function scan(body,{realWait=false,original,paths,transfer}={}){
   const context=await browser.newContext({acceptDownloads:false,serviceWorkers:'block'});
   const create=context.newCDPSession.bind(context),events=[],diagnostics=new DiagnosticCollector();
   let clicks=0,hovers=0,docs=0;
@@ -40,16 +45,19 @@ async function scan(body,{realWait=false}={}){
       };
       return session;
     };
-    const result=await kuaishouAdapter({open:async()=>context,wait:realWait?undefined:async()=>{}}).scan({
-      request:{source:{platform:'kuaishou',kind:'single',url}},diagnostics,
+    const adapter=kuaishouAdapter({open:async()=>context,transfer,wait:realWait?undefined:async()=>{}});
+    const result=await adapter[original?'download':'scan']({
+      request:{source:{platform:'kuaishou',kind:'single',url},items:original?[original]:[],paths},diagnostics,
       signal:AbortSignal.timeout(12000),emit:async(type,p)=>events.push({type,...p})});
     const rows=diagnostics.snapshot();
     assert.doesNotMatch(JSON.stringify(rows),/PRIVATE|SynthKwai|https|下载|分享/);
     assert.equal(docs,1);
     assert.equal(clicks,0);
     assert.equal(events.filter(e=>e.type==='item').length,result.status==='completed'?1:0);
-    assert.ok(!events.some(e=>e.type==='receipt'));
-    return {result,hovers,evidence:rows.filter(r=>r.ksPage),views:rows.filter(r=>r.ksView)};
+    const receipts=events.filter(e=>e.type==='receipt').map(e=>e.receipt);
+    if(!original)assert.deepEqual(receipts,[]);
+    return {result,hovers,receipts,item:events.find(e=>e.type==='item')?.item,
+      evidence:rows.filter(r=>r.ksPage),views:rows.filter(r=>r.ksView)};
   }finally{await context.close()}
 }
 
@@ -58,6 +66,95 @@ const slot=(i,body)=>'<figure data-media-index="'+i+'">'+body+'</figure>';
 const picture=i=>save.replace('PRIVATE.png','PRIVATE-'+i+'.png');
 const shareOnly='<button aria-expanded="true">分享</button><div role="menu"><button>微信扫码分享</button><button>复制</button></div>';
 const extraLink=(label,attrs='download')=>'<a href="https://cdn.kwimgs.com/synthetic.png" '+attrs+'>'+label+'</a>';
+// The trigger can own a menu rendered at document level. Opening it does not
+// authorize a file unless that unique menu itself exposes a save link.
+const shareTrigger='<button aria-haspopup="menu" aria-controls="panel" aria-expanded="false" '+
+  'onmouseenter="probe(\'hover\');this.setAttribute(\'aria-expanded\',\'true\');document.getElementById(\'panel\').hidden=false">分享</button>';
+const portal=(inside)=>'<div id="panel" role="menu" hidden>'+inside+'</div>';
+const official='<a href="https://cdn.kwaicdn.com/delivery?s=PRIVATE" type="video/mp4">下载视频<br>到本地</a>';
+test('one visible work uniquely controls a detached menu with an explicit typed save',async()=>{
+  const {result,hovers,evidence}=await scan(owner(shareTrigger)+portal(official));
+  assert.equal(hovers,1);
+  assert.equal(result.status,'completed');
+  assert.equal(result.completeness,'complete');
+  assert.equal(evidence.at(-1).ksLinks,1);
+});
+test('detached menu saves the selected synthetic video only while the same control is authorized',async t=>{
+  const root=await mkdtemp(path.join(tmpdir(),'umh-ks-menu-'));
+  t.after(()=>rm(root,{recursive:true,force:true,maxRetries:2}));
+  const paths={dataRoot:path.join(root,'state'),downloadRoot:path.join(root,'out')};
+  const content=await readFile(new URL('./fixtures/synthetic-grid.mp4',import.meta.url));
+  const html=owner(shareTrigger)+portal(official);
+  const {item}=await scan(html);
+  assert.equal(item.contentId,work);
+  assert.deepEqual(item.media,[{index:1,kind:'video',extension:'mp4',url:null}]);
+  const requests=[];
+  const options={paths,original:item,transfer:input=>downloadAsset({...input,fetchImpl:async u=>{
+    requests.push(u.href);
+    return new Response(content,{headers:{'content-type':'video/mp4','content-length':String(content.length)}});
+  }})};
+  const saved=await scan(html,options);
+  assert.equal(saved.result.status,'completed');
+  assert.equal(saved.receipts.length,1);
+  const [receipt]=saved.receipts;
+  assert.equal(receipt.status,'completed');
+  assert.equal(receipt.bytes,content.length);
+  assert.equal(receipt.sha256,createHash('sha256').update(content).digest('hex'));
+  assert.deepEqual(await readFile(receipt.filePath),content);
+  const revoked=await scan(owner(shareTrigger)+portal('作者不允许其他人下载'+official),options);
+  assert.equal(revoked.result.reasonCode,'save_forbidden');
+  assert.deepEqual(revoked.receipts,[]);
+  const changed=await scan(owner(shareTrigger).replace(work,'Other')+portal(official),options);
+  assert.equal(changed.result.status,'needs_action');
+  assert.deepEqual(changed.receipts,[]);
+  assert.deepEqual(requests,['https://cdn.kwaicdn.com/delivery?s=PRIVATE']);
+  assert.ok(!(await readdir(root,{recursive:true})).some(n=>n.endsWith('.part')));
+});
+test('an explicit extensionless work download can declare its format, never an unlabeled player',async()=>{
+  assert.equal((await scan(owner(official.replace('下载视频<br>到本地','下载到本地')))).result.status,'completed');
+  for(const label of ['播放','复制视频地址','分享','']){
+    assert.notEqual((await scan(owner(official.replace('下载视频<br>到本地',label)))).result.status,'completed');
+  }
+});
+test('a detached control cannot change or share ownership and must stay expanded',async()=>{
+  for(const body of [
+    owner(shareTrigger)+portal(save)+'<div id="panel" role="menu"></div>',
+    owner(shareTrigger)+portal(save)+'<article data-work-id="Other"><button aria-controls="panel">分享</button></article>',
+    owner(shareTrigger)+'<article data-work-id="Other">'+portal(save)+'</article>',
+    owner(shareTrigger)+portal('<div data-video-id="Other">'+save+'</div>'),
+    owner(shareTrigger.replace('this.setAttribute(\'aria-expanded\',\'true\');',''))+portal(save),
+    owner(shareTrigger)+portal('作者不允许其他人下载'+save)
+  ])assert.notEqual((await scan(body)).result.status,'completed');
+});
+test('a share asset identified only by the actual URL cannot become the original',async()=>{
+  for(const path of ['share/qrcode.png','share/qr-code_1.png','分享/二维码.png','poster.jpg','avatar.png']){
+    const {result}=await scan(owner(save.replace('PRIVATE.png',path)));
+    assert.notEqual(result.status,'completed',path);
+  }
+});
+test('a visual line break and explicit ban for other people override an old file',async()=>{
+  for(const notice of ['作者不允许其他人下载','作者已关闭作品下载权限','作者禁止他人保存本作品','仅允许在快手 App 内保存视频']){
+    const {result}=await scan(owner(notice+save));
+    assert.notEqual(result.status,'completed',notice);
+  }
+});
+test('a new prompt or restriction takes precedence over a stale Kuaishou download',async()=>{
+  for(const [notice,reason] of [
+    ['请先登录快手','auth_required'],['登录后才能观看','auth_required'],
+    ['请完成<br>滑块验证','challenge'],['访问过于频繁','rate_limited'],
+    ['作者不允许其他用户下载本作品','save_forbidden']
+  ]){
+    const {result}=await scan(owner(notice+save));
+    assert.equal(result.reasonCode,reason,notice);
+  }
+  // A voluntary sign-in button does not itself require an account.
+  assert.equal((await scan(owner('<button>登录</button>'+save))).result.status,'completed');
+});
+test('a detached menu that is still filling cannot lend a partial selection',async()=>{
+  const waiting=portal(official).replace('role="menu"','role="menu" aria-busy="true"');
+  const {result}=await scan(owner(shareTrigger)+waiting);
+  assert.equal(result.status,'needs_action');
+});
 for(const [name,extra] of [
   ['QR text',extraLink('保存二维码')],
   ['cover',extraLink('下载封面')],

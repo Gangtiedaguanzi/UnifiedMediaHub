@@ -1,4 +1,5 @@
 import { openBrowser } from '../shared/browser.mjs';
+import {randomUUID} from 'node:crypto';
 import { downloadAsset } from '../shared/download.mjs';
 import { applyMediaSelection } from '../shared/selection.mjs';
 import { ActionRequired } from '../shared/source-resolution.mjs';
@@ -12,8 +13,10 @@ const completed = { status:'completed', completeness:'unknown' };
 
 // Persist the work identity and file positions, never the transient download links
 // or the host's local reuse proofs. A scan result is not authorization to transfer.
-function publicItem({countVerified,...item}) {
-  return {...item,media:item.media.map(({index,kind,extension})=>({index,kind,extension,url:null}))};
+function publicItem({countVerified,requiresSaveConfirmation,...item}) {
+  return {...item,media:item.media.map(({index,kind,extension,width,height,expectedBytes})=>({
+    index,kind,extension,url:null,...(width&&height?{width,height}:{}),...(expectedBytes?{expectedBytes}:{})
+  }))};
 }
 
 export function kuaishouAdapter({open=openBrowser,transfer=downloadAsset,wait,navigationMs}={}) {
@@ -35,7 +38,7 @@ export function kuaishouAdapter({open=openBrowser,transfer=downloadAsset,wait,na
           (original.key && original.key!=='kuaishou:'+original.contentId))) stop('source_changed');
       if (original?.mediaResolved && !original.media.length) stop('save_permission_unknown');
 
-      browser=await open(paths,'kuaishou',{signal:ctx.signal});
+      browser=await open(paths,'kuaishou',{signal:ctx.signal,mobileShare:!!route.short});
       const page=await browser.newPage();
       const confirmDirect=ctx.allowKuaishouReview&&ctx.controls?.waitFor?async()=>{
         try{
@@ -60,12 +63,27 @@ export function kuaishouAdapter({open=openBrowser,transfer=downloadAsset,wait,na
       if(ctx.kuaishouLayout && ctx.kuaishouLayout!==fresh.media.map(m=>m.kind==='image'?'i':'v').join(''))
         stop('media_selection_changed');
       const pending=applyMediaSelection(original,fresh);
+      if(fresh.requiresSaveConfirmation){
+        if(!ctx.allowKuaishouReview||!ctx.controls?.waitFor)stop('save_permission_unknown');
+        const inputId=randomUUID();
+        try{
+          await bounded(async signal=>{
+            const reply=ctx.controls.waitFor('continue',signal,c=>c.inputId===inputId);
+            await Promise.all([reply,ctx.emit('needs_action',{code:'save_permission_unknown',awaitingInput:true,inputId})]);
+          },ctx.signal,90000,'ks_confirm_expired');
+        }catch(error){
+          ctx.signal?.throwIfAborted();
+          stop(error.message==='ks_confirm_expired'?'ks_confirm_expired':'operation_failed');
+        }
+      }
       await ctx.emit('item',{item:publicItem(pending)});
       let failed=false;
       for (const {index} of pending.media) {
         // Recheck the page, including explicit denials, immediately before each save.
         const item=applyMediaSelection(pending,await read());
         const asset=item.media.find(a=>a.index===index);
+        if(!!item.requiresSaveConfirmation!==!!fresh.requiresSaveConfirmation||
+           (item.requiresSaveConfirmation&&asset.url!==fresh.media[index-1]?.url))stop('source_changed');
         let receipt;
         try {
           receipt=await transfer({root:paths.downloadRoot,category:paths.category,folder:paths.folder,

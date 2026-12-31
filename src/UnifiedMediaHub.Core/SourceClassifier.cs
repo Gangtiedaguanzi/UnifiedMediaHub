@@ -11,7 +11,7 @@ public static class SourceClassifier
         source = null;
         error = "请粘贴一个平台链接，或只含一个链接的分享文案。";
         if (string.IsNullOrWhiteSpace(input) || input.Length > 16384) return false;
-        var text = input.Trim();
+        var text = KuaishouLinks.UnwrapCopiedLink(input.Trim());
         // Keep direct signed URLs byte-for-byte. Share extraction is local and never follows links.
         if (!text.Any(char.IsWhiteSpace) && Uri.TryCreate(text, UriKind.Absolute, out _))
             return TryClassifyUrl(text, out source, out error);
@@ -111,11 +111,19 @@ public static class SourceClassifier
             else if (parts.Length == offset + 2 && Digits(parts[offset]) && Digits(parts[offset + 1]))
             { result.Kind = "single"; result.TopicId = parts[offset]; result.MessageId = parts[offset + 1]; }
             else return false;
-            foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            // Match the worker's topic selection before presenting the scope.
+            // Never widen an empty or contradictory topic to the entire chat.
+            foreach (var topic in query.Where(p => p.Key is "thread" or "topic").SelectMany(p => p.Value))
             {
-                var values = pair.Split('=', 2);
-                if (values is ["thread", var thread] && Digits(thread)) result.TopicId = thread;
+                if (!Digits(topic) || topic[0]=='0' || !int.TryParse(topic,out _) ||
+                    (result.TopicId!=null && result.TopicId!=topic))
+                {
+                    error="Telegram 话题编号为空、无效或不一致，请从原话题重新复制链接。";
+                    return false;
+                }
+                result.TopicId=topic;
             }
+            if(result.TopicId!=null && result.MessageId==null)result.Kind="topic";
         }
         else return false;
         source = result;

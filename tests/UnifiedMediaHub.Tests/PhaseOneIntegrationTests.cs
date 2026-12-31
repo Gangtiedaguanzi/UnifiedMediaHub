@@ -151,6 +151,50 @@ public sealed class PhaseOneIntegrationTests : IDisposable
         Assert.Equal("first",Assert.Single(repo.ListItems(job.Id)).ContentId);
     }
     [Fact]
+    public async Task KuaishouLargerPhotoCannotBeSatisfiedByASmallerVerifiedFile()
+    {
+        var job=Job("kuaishou");
+        var receipt=Saved("kuaishou");
+        var png=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        File.WriteAllBytes(receipt.FilePath,png);
+        receipt.Bytes=png.Length;receipt.Sha256=Convert.ToHexString(SHA256.HashData(png));
+        repo.RecordReceipt(job.Id,receipt);
+        var updated=Assert.Single(repo.ListItems(job.Id));
+        var runner=new FixtureRunner();
+        await using var hub=Make(runner);hub.Enable();
+        updated.Media[0].Width=1;updated.Media[0].Height=1;
+        repo.UpsertItems(job.Id,[updated]);
+        await hub.Submit(job.Id,"download");
+        Assert.Empty(runner.Requests);
+        updated.Media[0].Width=1080;updated.Media[0].Height=1440;
+        repo.UpsertItems(job.Id,[updated]);
+        await hub.Submit(job.Id,"download");
+        var asset=Assert.Single(Assert.Single(Assert.Single(runner.Requests).Items!).Media);
+        Assert.Null(asset.ReuseFrom);Assert.Equal(1080,asset.Width);
+        Assert.Equal(png,File.ReadAllBytes(receipt.FilePath));
+    }
+    [Fact]
+    public async Task KuaishouRescanDoesNotSubstituteAReceiptWithADifferentDeclaredLength()
+    {
+        var job=Job("kuaishou");
+        var old=Saved("kuaishou");
+        repo.RecordReceipt(job.Id,old);
+        var updated=Assert.Single(repo.ListItems(job.Id));
+        updated.Media[0].ExpectedBytes=old.Bytes;
+        repo.UpsertItems(job.Id,[updated]);
+        var runner=new FixtureRunner();
+        await using var hub=Make(runner);hub.Enable();
+        await hub.Submit(job.Id,"download");
+        Assert.Empty(runner.Requests);
+        updated.Media[0].ExpectedBytes=old.Bytes+10;
+        repo.UpsertItems(job.Id,[updated]);
+        await hub.Submit(job.Id,"download");
+        var asset=Assert.Single(Assert.Single(Assert.Single(runner.Requests).Items!).Media);
+        Assert.Null(asset.ReuseFrom);
+        Assert.Equal(old.Bytes+10,asset.ExpectedBytes);
+        Assert.Equal(old.Bytes,new FileInfo(old.FilePath).Length);
+    }
+    [Fact]
     public async Task KuaishouOldImageCannotStandInForAVideoAtTheSameIndex()
     {
         var job=Job("kuaishou");repo.RecordReceipt(job.Id,Saved("kuaishou"));

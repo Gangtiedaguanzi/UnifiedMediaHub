@@ -16,7 +16,7 @@ function AssertPlain([string]$p){
 AssertPlain $release
 $manifestFile=Join-Path $release 'release-manifest.json'
 $manifest=Get-Content -LiteralPath $manifestFile -Raw -Encoding UTF8|ConvertFrom-Json
-$preview=$manifest.releaseId -ceq '0.2.0-preview.1' -and $manifest.verification -ceq 'source-included'
+$preview=$manifest.releaseId -ceq '0.2.0-preview.2' -and $manifest.verification -ceq 'source-included'
 $lab=$manifest.releaseId -ceq 'rights-lab.1' -and $manifest.verification -ceq 'local-unpublished'
 if($manifest.schemaVersion -ne 1 -or -not ($lab -or $preview) -or
    $manifest.browserPolicy -cne 'installed-only-v1' -or $manifest.PSObject.Properties['browserExecutable'] -or

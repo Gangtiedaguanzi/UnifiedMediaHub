@@ -107,6 +107,13 @@ test('Telegram classifier username markers remain public selectors and URL threa
  assert.throws(()=>n.telegramSource({kind:'single',url:'https://t.me/PublicName/45?thread=23',chatId:'publicname',topicId:'24'}),/peer_mismatch/);
  assert.throws(()=>n.telegramSource({kind:'single',url:'https://t.me/PublicName/45',chatId:'differentname'}),/invalid_peer/);
 });
+test('an empty or conflicting Telegram topic cannot silently change scan scope',()=>{
+ const source={kind:'chat',url:'https://t.me/Fixture'};
+ for(const suffix of ['?thread=','?topic','?thread=7&thread=8','?topic=7&%74opic=9','?topic=7&thread=8'])
+   assert.throws(()=>n.telegramSource({...source,url:source.url+suffix}),/peer_mismatch|invalid_message/,suffix);
+ for(const suffix of ['?topic=23','?thread=23','?thread=23&topic=23'])
+   assert.deepEqual(n.telegramSource({...source,kind:'topic',url:source.url+suffix}),{selector:'Fixture',topicId:'23'});
+});
 test('Telegram ordinary and progressive photo sizes match tdl final-entry choice exactly',()=>{
  const photo=sizes=>' {"id":7,"peer_type":"channel","messages":[{"id":9,"type":"message","file":"photo.jpg","raw":{"Media":{"Photo":{"Sizes":'+JSON.stringify(sizes)+'}}}}]}';
  const ordinary=n.telegramItems(photo([{Type:'x',Size:8192},{Type:'y',Size:4096}]))[0];assert.equal(ordinary.mediaResolved,true);assert.equal(ordinary.media[0].expectedBytes,4096);
